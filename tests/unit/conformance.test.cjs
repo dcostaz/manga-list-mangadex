@@ -59,6 +59,8 @@ test('MangaDex passes the contract suite with 0 failures', async () => {
         'sync.list.returns-the-whole-library', 'F3.getReadingList-without-a-credential-is-rejected', 'F11.no-identity-leaks-across-calls',
         'F11.cache-keys-name-the-scope', 'result.summarizeEntries', 'result.pullProgress', 'result.listChapters', 'result.downloadPage',
         'result.testCredentials', 'status.subscribe-refuses-a-host-status', 'unsubscribe.is-idempotent',
+        // validated against the manifest's 4.2.0: every list entry carries altTitles (A30)
+        'result.getReadingList', 'result.unsubscribe',
     ]) {
         assert.ok(report.passed.includes(id), `passed ${id}`);
     }

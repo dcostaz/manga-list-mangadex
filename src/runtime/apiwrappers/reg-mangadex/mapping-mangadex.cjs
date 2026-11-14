@@ -325,22 +325,25 @@ module.exports = {
     pushProgress: (sent) => ({ applied: typeof sent.rating === 'number' ? { rating: sent.rating } : {} }),
 
     /**
-     * The followed list: MangaDex's own status token per manga, the title from the batched manga lookup, the user's
-     * rating where they gave one. MangaDex's list carries no chapter, volume, list id, priority or change time.
+     * The reading list: MangaDex's own status token per manga, the title and alternate titles from the batched manga
+     * lookup the list read already makes, the user's rating where they gave one. `altTitles` (A30) is null for a
+     * manga the lookup did not answer or whose attributes carry none. MangaDex's list carries no chapter, volume, list
+     * id, priority or change time.
      * @param {{ statuses: Record<string, string>, manga: any[], ratings: Record<string, number> }} raw
      */
     getReadingList(raw) {
-        /** @type {Map<string, string>} */
-        const titles = new Map();
+        /** @type {Map<string, any>} */
+        const byId = new Map();
         for (const manga of Array.isArray(raw.manga) ? raw.manga : []) {
-            if (manga && typeof manga.id === 'string' && primaryTitle(manga)) titles.set(manga.id, primaryTitle(manga));
+            if (manga && typeof manga.id === 'string') byId.set(manga.id, manga);
         }
         const ratings = raw.ratings || {};
         return Object.entries(raw.statuses || {})
             .filter(([id, status]) => id && typeof status === 'string' && status)
             .map(([id, status]) => ({
                 pluginEntryId: id,
-                title: titles.get(id) || null,
+                title: primaryTitle(byId.get(id)) || null,
+                altTitles: byId.has(id) && Array.isArray(attrs(byId.get(id)).altTitles) ? altTitles(byId.get(id)) : null,
                 canonicalUrl: canonicalUrl(id),
                 status,
                 chapter: null,

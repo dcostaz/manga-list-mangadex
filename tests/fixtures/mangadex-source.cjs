@@ -11,6 +11,10 @@
  *    not mint (401). The manga detail, the chapter feed and the at-home server are public.
  *  - The followed list has LIBRARY_SIZE entries, so titles and ratings take two `ids[]` / `manga[]` calls of at most
  *    100 ids each; more than 100 ids in one call is HTTP 400.
+ *  - `GET /manga/status` answers the manga that have a reading status; the follow is a separate flag it does not
+ *    reflect. `POST /manga/{id}/status` with `status: null` removes the status. With `createSource({ mutable: true })`
+ *    the writes land (statuses and follows kept per source), so a later list read answers what they left; otherwise
+ *    every account holds the whole fixed library.
  */
 
 const BASE = 'https://api.mangadex.org';
@@ -94,8 +98,16 @@ const asList = (value) => (Array.isArray(value) ? value.map(String) : (value ===
  * A fresh source: its own minted tokens. `createSource()` for a test that needs its own; `sourceHandler` is one
  * shared instance for the conformance run.
  */
-function createSource() {
+function createSource({ mutable = false } = {}) {
     let minted = 0;
+    /** @type {Map<string, string>} manga id → reading status, for a mutable source */
+    const statuses = new Map();
+    /** @type {Set<string>} followed manga ids, for a mutable source */
+    const follows = new Set();
+    for (let n = 1; n <= LIBRARY_SIZE; n += 1) {
+        statuses.set(mangaId(n), statusOf(n));
+        follows.add(mangaId(n));
+    }
     /** @type {Map<string, string>} access token → username */
     const access = new Map();
     /** @type {Map<string, string>} refresh token → username */
@@ -188,23 +200,34 @@ function createSource() {
         }
         if (path === '/manga/status' && method === 'get') {
             /** @type {Record<string, string>} */
-            const statuses = {};
-            for (let n = 1; n <= LIBRARY_SIZE; n += 1) statuses[mangaId(n)] = statusOf(n);
-            return { status: 200, data: { result: 'ok', statuses, user } };
+            const map = {};
+            if (mutable) for (const [id, token] of statuses) map[id] = token;
+            else for (let n = 1; n <= LIBRARY_SIZE; n += 1) map[mangaId(n)] = statusOf(n);
+            return { status: 200, data: { result: 'ok', statuses: Object.keys(map).length ? map : [], user } };
         }
         const status = path.match(/^\/manga\/([^/]+)\/status$/);
         if (status) {
             if (!known(status[1])) return notFound();
-            if (method === 'get') return { status: 200, data: { result: 'ok', status: statusOf(numberOf(status[1])) } };
+            if (method === 'get') {
+                const token = mutable ? statuses.get(status[1]) || null : statusOf(numberOf(status[1]));
+                return { status: 200, data: { result: 'ok', status: token } };
+            }
             if (method === 'post') {
                 const value = config.data && config.data.status;
-                return value === null || TOKENS.includes(value) ? { status: 200, data: { result: 'ok' } } : badRequest(`status '${value}' is not one of ${TOKENS.join(', ')}`);
+                if (value !== null && !TOKENS.includes(value)) return badRequest(`status '${value}' is not one of ${TOKENS.join(', ')}`);
+                if (mutable && value === null) statuses.delete(status[1]);
+                else if (mutable) statuses.set(status[1], value);
+                return { status: 200, data: { result: 'ok' } };
             }
         }
         const follow = path.match(/^\/manga\/([^/]+)\/follow$/);
         if (follow) {
             if (!known(follow[1])) return notFound();
-            if (method === 'post' || method === 'delete') return { status: 200, data: { result: 'ok' } };
+            if (method === 'post' || method === 'delete') {
+                if (mutable && method === 'post') follows.add(follow[1]);
+                else if (mutable) follows.delete(follow[1]);
+                return { status: 200, data: { result: 'ok' } };
+            }
         }
         if (path === '/rating' && method === 'get') {
             const ids = asList(params['manga[]']);
@@ -240,7 +263,7 @@ function createSource() {
         return notFound();
     }
 
-    return { handler, grants, access, refresh };
+    return { handler, grants, access, refresh, statuses, follows };
 }
 
 const shared = createSource();
