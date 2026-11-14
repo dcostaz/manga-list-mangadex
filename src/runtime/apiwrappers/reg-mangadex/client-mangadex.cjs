@@ -22,6 +22,10 @@
  *    at 500 chapters (`limit`, `offset`, `total`).
  *  - A reading-status token is one of reading, on_hold, plan_to_read, dropped, re_reading, completed; a rating is an
  *    integer 1–10, and a rating is cleared with `DELETE /rating/{id}`.
+ *  - `POST /manga/{id}/status` with `{ status: null }` removes the manga's reading status, so `GET /manga/status`
+ *    (the list read) no longer answers it; the follow (`/manga/{id}/follow`) is a separate flag the status map does
+ *    not reflect. Removing a title from the account is both (A29, owner Decision 20).
+ *  - An empty map (`statuses`, `ratings`) is serialized as `[]`.
  *  - An at-home server's `baseUrl` is valid for its chapter only and for 15 minutes: it is resolved on every call.
  */
 
@@ -180,6 +184,26 @@ function toBuffer(data, what) {
     return bytes;
 }
 
+/**
+ * A collection answer's `data[]`. A body without one is an answer that cannot be read (A25): a source_error, never
+ * an empty list. @param {any} body @param {string} what @returns {any[]}
+ */
+function collection(body, what) {
+    if (body && typeof body === 'object' && Array.isArray(body.data)) return body.data;
+    throw new PluginError('source_error', `MangaDex answered ${what} without its data[]`);
+}
+
+/**
+ * A keyed map in an answer (`statuses`, `ratings`). MangaDex serializes an empty map as `[]`, which is read as empty;
+ * a body without the key at all cannot be read (A25). @param {any} body @param {string} key @returns {Record<string, any>}
+ */
+function keyed(body, key) {
+    const value = body && typeof body === 'object' ? body[key] : undefined;
+    if (Array.isArray(value) && value.length === 0) return {};
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    throw new PluginError('source_error', `MangaDex answered without its '${key}' map`);
+}
+
 /** @param {unknown} error */
 const isNotFound = (error) => isPluginError(error) && error.code === 'not_found';
 
@@ -249,7 +273,7 @@ function createClient({ settings, utils, addNormalizer }) {
                 if (hit && Array.isArray(hit.rows) && hit.rows.length) return { rows: hit.rows, cached: true, fetchedAt: typeof hit.fetchedAt === 'string' ? hit.fetchedAt : null };
             }
             const body = (await authed({ method: 'get', url: endpoint(settings, 'manga'), params: { title, 'includes[]': MANGA_INCLUDES }, endpoint: 'manga', timeoutKind: 'search' })).data;
-            const rows = body && Array.isArray(body.data) ? body.data : [];
+            const rows = collection(body, `the search for '${title}'`);
             const fetchedAt = new Date().toISOString();
             if (rows.length) await cache.set(key, { rows, fetchedAt }, ttl('searchResults', 3600));
             return { rows, cached: false, fetchedAt };
@@ -261,7 +285,7 @@ function createClient({ settings, utils, addNormalizer }) {
             const rows = [];
             for (const chunk of chunks([...new Set(ids.filter((id) => typeof id === 'string' && id))])) {
                 const body = (await authed({ method: 'get', url: endpoint(settings, 'manga'), params: { 'ids[]': chunk, limit: chunk.length, 'contentRating[]': ALL_CONTENT_RATINGS }, endpoint: 'manga' })).data;
-                if (body && Array.isArray(body.data)) rows.push(...body.data);
+                rows.push(...collection(body, 'a manga read by id'));
             }
             return rows;
         }
@@ -272,7 +296,7 @@ function createClient({ settings, utils, addNormalizer }) {
             const out = {};
             for (const chunk of chunks([...new Set(ids.filter((id) => typeof id === 'string' && id))])) {
                 const body = (await authed({ method: 'get', url: endpoint(settings, 'ratingList'), params: { 'manga[]': chunk }, endpoint: 'ratingList' })).data;
-                const map = body && body.ratings && typeof body.ratings === 'object' && !Array.isArray(body.ratings) ? body.ratings : {};
+                const map = keyed(body, 'ratings');
                 for (const [id, entry] of Object.entries(map)) {
                     if (entry && typeof entry === 'object' && typeof (/** @type {any} */ (entry)).rating === 'number') out[id] = /** @type {any} */ (entry).rating;
                 }
@@ -286,7 +310,7 @@ function createClient({ settings, utils, addNormalizer }) {
             const hit = await cache.get(key);
             if (Array.isArray(hit) && hit.length) return hit;
             const body = (await authed({ method: 'get', url: endpoint(settings, 'cover'), params: { 'manga[]': mangaId, limit: 100 }, endpoint: 'cover' })).data;
-            const rows = body && Array.isArray(body.data) ? body.data : [];
+            const rows = collection(body, `the covers of manga ${mangaId}`);
             if (rows.length) await cache.set(key, rows, ttl('coverUrls', 604800));
             return rows;
         }
@@ -385,10 +409,10 @@ function createClient({ settings, utils, addNormalizer }) {
                 await authed({ method: 'post', url, data: { rating }, endpoint: 'rating' });
                 return { rating };
             },
-            /** Every followed manga's status in one call, then titles and ratings 100 ids at a time. */
+            /** Every manga with a reading status, in one call; then titles (with alternates) and ratings 100 ids at a time. */
             async getReadingList() {
                 const body = (await authed({ method: 'get', url: endpoint(settings, 'statusList'), endpoint: 'statusList' })).data;
-                const statuses = body && body.statuses && typeof body.statuses === 'object' && !Array.isArray(body.statuses) ? body.statuses : {};
+                const statuses = keyed(body, 'statuses');
                 const ids = Object.keys(statuses);
                 if (!ids.length) return { statuses, manga: [], ratings: {} };
                 const [rows, rated] = await Promise.all([mangaByIds(ids), ratings(ids)]);
@@ -406,8 +430,20 @@ function createClient({ settings, utils, addNormalizer }) {
                 }
                 return { status };
             },
-            /** Unfollow; already absent (404) is success (§2). @param {string} id */
+            /**
+             * Off every list the account has at MangaDex (A29, owner Decision 20): the reading status set to none
+             * (`POST /manga/{id}/status` with `status: null`) — the status map is what the list read answers, so
+             * this is what takes the manga off it — then the follow removed (`DELETE /manga/{id}/follow`). Either
+             * one already absent (404) is success (§2); a call failing is this entry's error, and the follow is
+             * left untouched when the status could not be cleared.
+             * @param {string} id
+             */
             async unsubscribe(id) {
+                try {
+                    await authed({ method: 'post', url: endpoint(settings, 'status', { id }), data: { status: null }, endpoint: 'status' });
+                } catch (error) {
+                    if (!isNotFound(error)) throw error;
+                }
                 try {
                     await authed({ method: 'delete', url: endpoint(settings, 'follow', { id }), endpoint: 'follow' });
                 } catch (error) {
@@ -434,7 +470,7 @@ function createClient({ settings, utils, addNormalizer }) {
                         params: { 'translatedLanguage[]': [language], limit: FEED_PAGE, offset, 'order[chapter]': 'asc', includeFutureUpdates: '0' },
                         endpoint: 'feed',
                     })).data;
-                    const data = body && Array.isArray(body.data) ? body.data : [];
+                    const data = collection(body, `the chapter feed of manga ${id}`);
                     rows.push(...data);
                     total = body && typeof body.total === 'number' ? body.total : rows.length;
                     if (!data.length) break;

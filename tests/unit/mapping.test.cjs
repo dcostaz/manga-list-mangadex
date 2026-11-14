@@ -98,9 +98,20 @@ test('getReadingList: MangaDex\'s own status token passes through — on_hold, r
     const out = mapping.getReadingList({ statuses, manga: [manga(1), manga(3)], ratings: { [mangaId(3)]: 7 } });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => [e.status, e.title, e.rating]), [['on_hold', 'Series 1', null], ['re_reading', null, null], ['plan_to_read', 'Series 3', 7]]);
-    assert.deepEqual(Object.keys(out[0]).sort(), ['canonicalUrl', 'chapter', 'lastUpdated', 'listId', 'pluginEntryId', 'priority', 'rating', 'status', 'title', 'volume']);
+    assert.deepEqual(Object.keys(out[0]).sort(), ['altTitles', 'canonicalUrl', 'chapter', 'lastUpdated', 'listId', 'pluginEntryId', 'priority', 'rating', 'status', 'title', 'volume']);
     assert.equal(out[0].canonicalUrl, `https://mangadex.org/title/${mangaId(1)}`);
     assert.equal(out[0].chapter, null, 'MangaDex has no series-level chapter progress');
+});
+
+test('getReadingList: altTitles from the manga\'s attributes, the primary left out; null where the lookup carries none (A30)', () => {
+    const bare = { id: mangaId(4), type: 'manga', attributes: { title: { en: 'Series 4' } } };
+    const statuses = { [mangaId(1)]: 'reading', [mangaId(2)]: 'reading', [mangaId(4)]: 'reading', [mangaId(5)]: 'reading' };
+    const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
+    assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
+    assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
+    assert.equal(tracker.manifest.pluginContractVersion, '4.2.0', 'validated as a 4.2.0 package: altTitles required');
+    const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
+    assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation at 4.2.0');
 });
 
 test('every status MangaDex returns is a key of the manifest\'s pull table, and push writes exactly those (F9: on_hold and re_reading, never paused)', () => {

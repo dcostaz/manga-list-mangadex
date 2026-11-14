@@ -33,12 +33,13 @@ const anonymous = () => callContext({ credential: null, identity: 'anonymous', s
 /**
  * @param {(config: Record<string, any>, source: ReturnType<typeof createSource>) => any} [around] - answers first; undefined falls through to the source
  * @param {Record<string, unknown>} [extraSettings]
+ * @param {{ mutable?: boolean }} [sourceOptions] - the fixture source's options (a mutable one keeps the list writes)
  */
-async function plugin(around, extraSettings = {}) {
+async function plugin(around, extraSettings = {}, sourceOptions = {}) {
     /** @type {Record<string, unknown>} */
     const settings = { ...values, 'retry.backoff.initialDelay': 1, 'retry.backoff.maxDelay': 2, 'retry.maxAttempts': 2, 'rateLimit.perEndpoint.defaultDelay': 0, 'rateLimit.global.enabled': false, ...extraSettings };
     for (const key of Object.keys(settings)) if (key.endsWith('.throttle')) settings[key] = 0;
-    const source = createSource();
+    const source = createSource(sourceOptions);
     const axios = createStubAxios((config) => {
         const out = around ? around(config, source) : undefined;
         return out === undefined ? source.handler(config) : out;
@@ -316,6 +317,23 @@ test('getReadingList: one status call, then titles and ratings 100 ids at a time
     assert.equal(list[0].title, 'Series 1');
     assert.equal(list[0].rating, 1);
     assert.equal(list[1].rating, null, 'an unrated manga has no rating, never a default');
+    assert.deepEqual(list[0].altTitles, ['シリーズ 1', 'Shiriizu 1'], 'alternate titles from the same manga lookup (A30), the primary left out');
+});
+
+test('getReadingList: altTitles come from the title lookup the list read already makes — no further request (A30)', async () => {
+    const { instance, axios } = await plugin();
+    await instance.getReadingList(user());
+    const urls = new Set(axios.calls.filter((c) => c.url !== `${AUTH}/token`).map((c) => c.url));
+    assert.deepEqual([...urls].sort(), [`${BASE}/manga`, `${BASE}/manga/status`, `${BASE}/rating`].sort());
+});
+
+test('getReadingList: an answer it cannot read is a source_error, never an empty list (A25); MangaDex\'s empty map ([]) is an empty list', async () => {
+    const noMap = await plugin((config) => (config.url === `${BASE}/manga/status` ? { status: 200, data: { result: 'ok' } } : undefined));
+    await assert.rejects(noMap.instance.getReadingList(user()), (e) => isPluginError(e) && e.code === 'source_error' && /statuses/.test(e.message));
+    const noRows = await plugin((config) => (config.url === `${BASE}/manga` && config.params && config.params['ids[]'] ? { status: 200, data: { result: 'ok' } } : undefined));
+    await assert.rejects(noRows.instance.getReadingList(user()), coded('source_error'));
+    const empty = await plugin((config) => (config.url === `${BASE}/manga/status` ? { status: 200, data: { result: 'ok', statuses: [] } } : undefined));
+    assert.deepEqual(await empty.instance.getReadingList(user()), []);
 });
 
 test('getReadingList: an account that follows nothing skips the title and rating lookups', async () => {
@@ -352,11 +370,60 @@ test('subscribe: entries succeed or fail on their own; a refused sign-in reads a
     assert.match(refused[0].error.message, /refused the sign-in/);
 });
 
-test('unsubscribe: DELETE the follow; already absent (404) is success; entries are independent', async () => {
-    const { instance, axios } = await plugin((config) => (config.method === 'delete' && config.url === `${BASE}/manga/${ID2}/follow` ? { status: 500, data: {} } : undefined));
-    const out = await instance.unsubscribe([ID1, MISSING, ID2], user());
-    assert.deepEqual(out.map((/** @type {any} */ r) => r.success), [true, true, false]);
-    assert.ok(axios.calls.some((c) => c.method === 'delete' && c.url === `${BASE}/manga/${ID1}/follow`));
+/** The status write and the follow removal an unsubscribe makes, in order. @param {any[]} calls @param {string} id */
+const removalCalls = (calls, id) => calls
+    .filter((c) => (c.method === 'post' && c.url === `${BASE}/manga/${id}/status`) || (c.method === 'delete' && c.url === `${BASE}/manga/${id}/follow`))
+    .map((c) => [c.method, c.url.slice(BASE.length), c.data === undefined ? undefined : c.data]);
+
+test('unsubscribe: the reading status set to none (POST /manga/{id}/status, status null), then the follow removed (DELETE /manga/{id}/follow)', async () => {
+    const { instance, axios } = await plugin();
+    const out = await instance.unsubscribe([ID1], user());
+    assert.deepEqual(out, [{ pluginEntryId: ID1, success: true }]);
+    assert.deepEqual(removalCalls(axios.calls, ID1), [['post', `/manga/${ID1}/status`, { status: null }], ['delete', `/manga/${ID1}/follow`, undefined]]);
+});
+
+test('unsubscribe: the entry is on none of the user\'s lists afterwards — the list read no longer returns it (A29, Decision 20)', async () => {
+    const { instance, source } = await plugin(undefined, {}, { mutable: true });
+    const before = await instance.getReadingList(user());
+    assert.ok(before.some((/** @type {any} */ e) => e.pluginEntryId === ID1));
+    const out = await instance.unsubscribe([ID1], user());
+    assert.equal(out[0].success, true);
+    const after = await instance.getReadingList(user());
+    assert.equal(after.length, LIBRARY_SIZE - 1);
+    assert.equal(after.some((/** @type {any} */ e) => e.pluginEntryId === ID1), false, 'what the list read would still return is not removed');
+    assert.ok(after.some((/** @type {any} */ e) => e.pluginEntryId === ID2), 'only the named entry leaves');
+    assert.equal(source.follows.has(ID1), false, 'the follow is undone too');
+});
+
+test('unsubscribe: unfollowing alone would leave the entry on the list read — the status write is what takes it off', async () => {
+    // The status write answered but not applied: the entry stays on the list, so the status write is load-bearing.
+    const { instance, source } = await plugin((config) => (config.method === 'post' && config.url === `${BASE}/manga/${ID1}/status` ? { status: 200, data: { result: 'ok' } } : undefined), {}, { mutable: true });
+    await instance.unsubscribe([ID1], user());
+    assert.equal(source.follows.has(ID1), false);
+    assert.ok((await instance.getReadingList(user())).some((/** @type {any} */ e) => e.pluginEntryId === ID1));
+});
+
+test('unsubscribe: idempotent — removing again, or a manga MangaDex answers 404 for on both calls, is success', async () => {
+    const { instance, axios } = await plugin(undefined, {}, { mutable: true });
+    assert.deepEqual(await instance.unsubscribe([ID1], user()), [{ pluginEntryId: ID1, success: true }]);
+    assert.deepEqual(await instance.unsubscribe([ID1], user()), [{ pluginEntryId: ID1, success: true }]);
+    assert.equal((await instance.getReadingList(user())).some((/** @type {any} */ e) => e.pluginEntryId === ID1), false);
+    const out = await instance.unsubscribe([MISSING], user());
+    assert.deepEqual(out, [{ pluginEntryId: MISSING, success: true }]);
+    assert.equal(removalCalls(axios.calls, MISSING).length, 2, 'a 404 on the status write still removes the follow');
+});
+
+test('unsubscribe: a failed status write is that entry\'s error, the follow left alone; a failed unfollow too; entries are independent', async () => {
+    const { instance, axios } = await plugin((config) => {
+        if (config.method === 'post' && config.url === `${BASE}/manga/${ID2}/status`) return { status: 500, data: {} };
+        if (config.method === 'delete' && config.url === `${BASE}/manga/${mangaId(3)}/follow`) return { status: 500, data: {} };
+        return undefined;
+    });
+    const out = await instance.unsubscribe([ID1, ID2, mangaId(3)], user());
+    assert.deepEqual(out.map((/** @type {any} */ r) => [r.pluginEntryId, r.success]), [[ID1, true], [ID2, false], [mangaId(3), false]]);
+    assert.equal(out[1].error.code, 'source_error');
+    assert.equal(out[2].error.code, 'source_error');
+    assert.equal(axios.calls.some((c) => c.method === 'delete' && c.url === `${BASE}/manga/${ID2}/follow`), false, 'no unfollow after a failed status write');
 });
 
 // ── Watching ─────────────────────────────────────────────────────────────────
