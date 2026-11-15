@@ -216,6 +216,20 @@ test('enrich: one contribution per id; a manga not found is that entry\'s not_fo
     assert.deepEqual([out[1].pluginEntryId, out[1].success, out[1].error.code], [MISSING, false, 'not_found']);
 });
 
+test('enrich (4.3.0, A31): a repeat is answered from the cache with its fetch time; refresh asks MangaDex again', async () => {
+    const { instance, axios } = await plugin();
+    const reads = () => callsTo(axios.calls, `${BASE}/manga/${ID1}`).length;
+    const live = await instance.enrich([ID1], system());
+    assert.deepEqual([live[0].contribution.cached, live[0].contribution.fetchedAt], [undefined, undefined], 'a live answer says nothing');
+    const cached = await instance.enrich([ID1], system());
+    assert.equal(cached[0].contribution.cached, true);
+    assert.match(String(cached[0].contribution.fetchedAt), /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(reads(), 1);
+    const refreshed = await instance.enrich([ID1], { refresh: true }, system());
+    assert.equal(refreshed[0].contribution.cached, undefined);
+    assert.equal(reads(), 2);
+});
+
 // ── covers ───────────────────────────────────────────────────────────────────
 
 test('searchCovers: id mode lists the manga\'s covers without a search; covers come by volume, keyed mangaId/fileName', async () => {
