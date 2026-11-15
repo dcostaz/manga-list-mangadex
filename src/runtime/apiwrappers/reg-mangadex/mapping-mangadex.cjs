@@ -277,8 +277,15 @@ module.exports = {
     /** @param {any} manga */
     lookup: (manga) => ({ ...contribution(manga), canonicalUrl: canonicalUrl(manga.id) }),
 
-    /** @param {any} manga */
-    enrich: (manga) => ({ contribution: contribution(manga) }),
+    /**
+     * A31: a contribution answered from the cache says so, and when it was fetched.
+     * @param {{ value: any, cached: boolean, fetchedAt: string | null }} read
+     */
+    enrich: (read) => {
+        const out = contribution(read.value);
+        if (!read.cached) return { contribution: out };
+        return { contribution: read.fetchedAt ? { ...out, cached: true, fetchedAt: read.fetchedAt } : { ...out, cached: true } };
+    },
 
     /**
      * Every cover MangaDex holds for the manga, by volume (no volume last), keyed `mangaId/fileName` — the form

@@ -79,8 +79,13 @@ test('lookup and enrich: the contribution — roles from the relationships, genr
     assert.equal(detail.description, 'Series 3, a manga.');
     assert.equal(detail.coverUrl, `https://uploads.mangadex.org/covers/${mangaId(3)}/cover-3.jpg.256.jpg`);
     assert.deepEqual(detail.sourceLinks, [{ siteId: 'mangadex', siteLabel: 'MangaDex', seriesUrl: `https://mangadex.org/title/${mangaId(3)}`, isPrimary: true }]);
-    assert.equal(mapping.enrich(manga(3)).contribution.pluginEntryId, mangaId(3));
-    assert.equal(mapping.enrich(manga(3)).contribution.canonicalUrl, undefined, 'enrich carries the contribution only');
+    assert.equal(mapping.enrich({ value: manga(3), cached: false, fetchedAt: null }).contribution.pluginEntryId, mangaId(3));
+    assert.equal(mapping.enrich({ value: manga(3), cached: false, fetchedAt: null }).contribution.canonicalUrl, undefined, 'enrich carries the contribution only');
+    // A31: a cached read says so, and when it was fetched; one cached before the time was kept says it was cached alone.
+    const cached = mapping.enrich({ value: manga(3), cached: true, fetchedAt: '2026-11-15T00:00:00.000Z' }).contribution;
+    assert.deepEqual([cached.cached, cached.fetchedAt], [true, '2026-11-15T00:00:00.000Z']);
+    const old = mapping.enrich({ value: manga(3), cached: true, fetchedAt: null }).contribution;
+    assert.deepEqual([old.cached, 'fetchedAt' in old], [true, false]);
 });
 
 test('lookup: no format tag is "Manga"; an unknown publication status is "unknown"; relationships without names add no contributors', () => {
@@ -109,9 +114,9 @@ test('getReadingList: altTitles from the manga\'s attributes, the primary left o
     const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
-    assert.equal(tracker.manifest.pluginContractVersion, '4.2.1', 'validated as a 4.2.1 package: altTitles required');
+    assert.equal(tracker.manifest.pluginContractVersion, '4.3.0', 'validated as a 4.3.0 package: altTitles required');
     const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
-    assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation at 4.2.1');
+    assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation at 4.3.0');
 });
 
 test('every status MangaDex returns is a key of the manifest\'s pull table, and push writes exactly those (F9: on_hold and re_reading, never paused)', () => {

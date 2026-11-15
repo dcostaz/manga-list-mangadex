@@ -5,7 +5,7 @@
 [![download-runtime-zip](https://img.shields.io/badge/download-runtime_zip-0969da?logo=github)](https://github.com/dcostaz/manga-list-mangadex/releases/download/runtime-latest/manga-list-mangadex-runtime.zip)
 
 The manga-list tracker plugin for [MangaDex](https://mangadex.org), a manga reading site with a public API, a
-per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.2.1**
+per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.3.0**
 (`docs/plugins/host-capability-contract.md` in the host repo), built on `@manga-list/plugin-sdk` in the template's
 shape (`Plan-2026Q4-tracker-plugin-standardization.md`, Phase 4; the sync refactor's amendments A27–A30,
 `Plan-2026Q4-sync-refactor.md`).

@@ -248,21 +248,24 @@ function createClient({ settings, utils, addNormalizer }) {
         const authed = (config) => http.authedRequest(config);
 
         /**
-         * A manga with its authors, artists and main cover; from the scope's cache when asked and fresh.
-         * @param {string} id @param {{ useCache: boolean, anonymous?: boolean }} how @returns {Promise<any>}
+         * A manga with its authors, artists and main cover, read through the scope's cache (contract 4.3.0, A31): from
+         * the cache when asked and fresh, and with whether it came from there and when it was fetched.
+         * @param {string} id @param {{ useCache: boolean, anonymous?: boolean }} how
+         * @returns {Promise<{ value: any, cached: boolean, fetchedAt: string | null }>}
          */
+        function mangaRead(id, how) {
+            return cache.readThrough(`manga:${id}`, { fresh: !how.useCache, ttlSeconds: ttl('seriesMetadata', 86400) }, async () => {
+                const config = { method: 'get', url: mangaUrl(id), params: { 'includes[]': MANGA_INCLUDES }, endpoint: 'manga' };
+                const body = (await (how.anonymous ? http.request(config) : authed(config))).data;
+                const data = body && typeof body === 'object' && body.data && typeof body.data === 'object' ? body.data : null;
+                if (!data) throw new PluginError('not_found', `MangaDex has no manga ${id}`);
+                return data;
+            });
+        }
+
+        /** The manga alone. @param {string} id @param {{ useCache: boolean, anonymous?: boolean }} how @returns {Promise<any>} */
         async function manga(id, how) {
-            const key = `manga:${id}`;
-            if (how.useCache) {
-                const hit = await cache.get(key);
-                if (hit) return hit;
-            }
-            const config = { method: 'get', url: mangaUrl(id), params: { 'includes[]': MANGA_INCLUDES }, endpoint: 'manga' };
-            const body = (await (how.anonymous ? http.request(config) : authed(config))).data;
-            const data = body && typeof body === 'object' && body.data && typeof body.data === 'object' ? body.data : null;
-            if (!data) throw new PluginError('not_found', `MangaDex has no manga ${id}`);
-            await cache.set(key, data, ttl('seriesMetadata', 86400));
-            return data;
+            return (await mangaRead(id, how)).value;
         }
 
         /** One title search, from the scope's cache unless refreshing. @param {string} title @param {boolean} useCache */
@@ -337,7 +340,8 @@ function createClient({ settings, utils, addNormalizer }) {
             /** @param {string} id */
             lookup: (id) => manga(id, { useCache: true }),
             /** @param {string} id */
-            enrich: (id) => manga(id, { useCache: true }),
+            /** A31: the source's own answer when the user asked for it. @param {string} id @param {{ refresh?: boolean }} [options] */
+            enrich: (id, options) => mangaRead(id, { useCache: !(options && options.refresh === true) }),
             /**
              * One title search's raw rows (from the scope's cache when fresh) with the search.* settings — for
              * searchCovers' title mode, which the explicit binding in plugin-mangadex.cjs ranks through the mapping.
