@@ -255,6 +255,26 @@
       "category": "performance",
       "order": 890
     },
+    "api.endpoints.statistics.template": {
+      "type": "string",
+      "required": true,
+      "default": "${baseUrl}/statistics/manga/${id}",
+      "description": "One manga statistics endpoint template (its rating and follows, read by search.lookup)",
+      "readOnly": true,
+      "isBasic": false,
+      "category": "network",
+      "order": 282
+    },
+    "api.endpoints.statistics.throttle": {
+      "type": "number",
+      "required": false,
+      "default": 1000,
+      "description": "Minimum delay between manga statistics requests (milliseconds)",
+      "readOnly": true,
+      "isBasic": false,
+      "category": "performance",
+      "order": 900
+    },
     "ui.label": {
       "type": "string",
       "required": true,
@@ -584,6 +604,20 @@
       "isBasic": false,
       "category": "performance",
       "order": 550
+    },
+    "search.resultCap": {
+      "type": "number",
+      "required": true,
+      "default": 25,
+      "description": "How many results this source gives when Tracker Search asks for every match",
+      "validation": {
+        "min": 1,
+        "max": 25
+      },
+      "readOnly": false,
+      "isBasic": true,
+      "category": "performance",
+      "order": 555
     },
     "rateLimit.global.enabled": {
       "type": "boolean",

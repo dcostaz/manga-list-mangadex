@@ -50,6 +50,7 @@ tokens are the manifest's `syncOptions.statusVocabulary`; only MangaUpdates keep
 | `api.endpoints.ratingList.template` | `${baseUrl}/rating` |
 | `api.endpoints.feed.template` | `${baseUrl}/manga/${id}/feed` |
 | `api.endpoints.atHomeServer.template` | `${baseUrl}/at-home/server/${id}` |
+| `api.endpoints.statistics.template` | `${baseUrl}/statistics/manga/${id}` (lookup's rating and follows) |
 
 ### Cache lifetimes (seconds)
 
@@ -60,7 +61,7 @@ tokens are the manifest's `syncOptions.statusVocabulary`; only MangaUpdates keep
 | `cache.ttl.coverUrls` | 604800 | A manga's cover list and downloaded cover bytes |
 | `cache.ttl.accessToken` | 900 | An access token's lifetime when MangaDex's answer carries no `expires_in` |
 | `cache.ttl.refreshToken` | 2592000 | A refresh token's lifetime when the answer carries no `refresh_expires_in` |
-| `cache.ttl.default` | 3600 | — |
+| `cache.ttl.default` | 3600 | A manga's statistics (lookup) |
 
 Tokens are never written to the host cache: they live in the SDK's in-memory token cache, keyed by the call's
 `identity`. Content is cached under the call's `scope`.
@@ -73,6 +74,7 @@ Tokens are never written to the host cache: they live in the SDK's in-memory tok
 | `search.containmentScore` | 0.85 | The similarity of a title containing the other |
 | `search.candidateLimit` | 5 | The most candidates answered |
 | `search.exactMatchPolicy` | `first` | Cover search over a title and its alternates stops at the first exact match (`first`) or tries all (`highestScore`) |
+| `search.resultCap` | 25 | How many rows a search asking for every hit (`allHits`, Tracker Search) asks MangaDex for, 1–25; the four keys above are not applied to it |
 
 ## SDK-read
 
@@ -84,7 +86,7 @@ Tokens are never written to the host cache: they live in the SDK's in-memory tok
 | `retry.backoff.type` / `.initialDelay` / `.maxDelay` / `.multiplier` | `exponential` / 1000 ms / 10000 ms / 2 |
 | `rateLimit.global.enabled` / `.maxConcurrent` / `.maxPerSecond` / `.maxPerMinute` / `.queueSize` | `true` / 5 / 5 / 60 / 50 |
 | `rateLimit.perEndpoint.enabled` / `.defaultDelay` | `true` / 1000 ms (every endpoint without a throttle of its own) |
-| `api.endpoints.<name>.throttle` | token, refreshToken 0; manga, cover, follow, status, feed, atHomeServer 1000 ms |
+| `api.endpoints.<name>.throttle` | token, refreshToken 0; manga, cover, follow, status, feed, atHomeServer, statistics 1000 ms |
 | `resilience.circuitBreaker.enabled` / `.failureThreshold` / `.failureWindow` / `.openDuration` | `false` / 5 / 10000 ms / 30000 ms |
 
 The SDK enforces these on every request (the 3.x wrapper read none of them). With the defaults above, an endpoint

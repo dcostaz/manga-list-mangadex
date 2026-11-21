@@ -39,6 +39,14 @@ const numberOf = (id) => (/^a0000000-0000-4000-8000-\d{12}$/.test(id) ? Number(i
 /** Known manga: 1–LIBRARY_SIZE. @param {string} id */
 const known = (id) => Number.isFinite(numberOf(id)) && numberOf(id) >= 1 && numberOf(id) <= LIBRARY_SIZE;
 
+/** A series' publication status: every third completed, every seventh otherwise cancelled (A34). @param {number} n */
+const seriesStatusOf = (n) => (n % 3 === 0 ? 'completed' : n % 7 === 0 ? 'cancelled' : 'ongoing');
+/**
+ * A series' content rating: every fourth pornographic, which MangaDex's search leaves out unless asked for it by
+ * `contentRating[]` (the card brief §4.1); the rest safe, suggestive or erotica in turn. @param {number} n
+ */
+const contentRatingOf = (n) => (n % 4 === 0 ? 'pornographic' : ['safe', 'suggestive', 'erotica'][n % 3]);
+
 /** @param {number} n @param {boolean} [includes] */
 function manga(n, includes = true) {
     const id = mangaId(n);
@@ -49,9 +57,15 @@ function manga(n, includes = true) {
         attributes: {
             title: { en: `Series ${n}` },
             altTitles: [{ ja: `シリーズ ${n}` }, { 'ja-ro': `Shiriizu ${n}` }, { en: `Series ${n}` }],
-            description: { en: `Series ${n}, a manga.` },
-            status: n % 3 === 0 ? 'completed' : 'ongoing',
+            // MangaDex writes descriptions in Markdown, one per language
+            description: { en: `Series ${n}, a manga.`, 'pt-br': `**Série ${n}**, um mangá.\r\n\r\n---\r\n[Site](https://example.org/${n})` },
+            links: { al: String(1000 + n), mu: `mu${n}`, amz: `https://www.amazon.co.jp/dp/B${n}`, bl: `bl-${n}` },
+            originalLanguage: 'ja',
+            publicationDemographic: n % 2 === 0 ? 'seinen' : null,
+            contentRating: contentRatingOf(n),
+            status: seriesStatusOf(n),
             year: 2000 + (n % 20),
+            lastVolume: n % 3 === 0 ? String(4 + (n % 5)) : '',
             lastChapter: n % 3 === 0 ? String(40 + n) : '',
             updatedAt: '2026-10-01T00:00:00+00:00',
             availableTranslatedLanguages: ['en', 'ja'],
@@ -65,7 +79,26 @@ function manga(n, includes = true) {
             rel('author', `author-${n}`, { name: `Author ${n}` }),
             rel('artist', `artist-${n}`, { name: `Artist ${n}` }),
             rel('cover_art', `cover-${n}`, { fileName: `cover-${n}.jpg`, volume: '1' }),
+            // a related work: the id and the relation only, never its attributes
+            { id: mangaId(n + 1), type: 'manga', related: 'sequel' },
         ],
+    };
+}
+
+/**
+ * One manga's statistics, in the shape of `GET /statistics/manga/{id}` (keyed by the id; the shape as recalled
+ * from MangaDex's documentation, the card brief §4.1's live values). Every fifth manga has no vote yet.
+ * @param {number} n
+ */
+function statistics(n) {
+    const voted = n % 5 !== 0;
+    /** @type {Record<string, number>} */
+    const distribution = {};
+    for (let score = 1; score <= 10; score += 1) distribution[String(score)] = voted && score >= 7 ? n : 0;
+    return {
+        comments: { threadId: 9000 + n, repliesCount: n },
+        rating: { average: voted ? 8.5 : null, bayesian: voted ? 8.25 : null, distribution },
+        follows: 100 * n,
     };
 }
 
@@ -160,6 +193,11 @@ function createSource({ mutable = false } = {}) {
         const path = url.slice(BASE.length);
 
         // public
+        const stats = path.match(/^\/statistics\/manga\/([^/]+)$/);
+        if (stats && method === 'get') {
+            if (!known(stats[1])) return notFound();
+            return { status: 200, data: { result: 'ok', statistics: { [stats[1]]: statistics(numberOf(stats[1])) } } };
+        }
         const atHome = path.match(/^\/at-home\/server\/([^/]+)$/);
         if (atHome) {
             return { status: 200, data: { result: 'ok', baseUrl: AT_HOME, chapter: { hash: `hash-${atHome[1]}`, data: ['1-page.png', '2-page.png', '3-page.png'], dataSaver: ['1-page.jpg', '2-page.jpg', '3-page.jpg'] } } };
@@ -191,12 +229,18 @@ function createSource({ mutable = false } = {}) {
                 const rows = ids.filter(known).map((id) => manga(numberOf(id), asList(params['includes[]']).length > 0));
                 return { status: 200, data: { result: 'ok', response: 'collection', data: rows, limit: Number(params.limit) || 10, offset: 0, total: rows.length } };
             }
+            // A title search: 10 rows unless asked for a `limit` (at most 100), pornographic titles left out unless
+            // `contentRating[]` asks for them; `total` counts every match.
             const title = String(params.title || '').toLowerCase();
-            const rows = [];
-            for (let n = 1; n <= LIBRARY_SIZE && rows.length < 10; n += 1) {
-                if (title && `series ${n}`.includes(title)) rows.push(manga(n, asList(params['includes[]']).length > 0));
+            const limit = params.limit === undefined ? 10 : Number(params.limit);
+            if (!Number.isInteger(limit) || limit < 1 || limit > 100) return badRequest('limit must be an integer 1-100');
+            const ratings = params['contentRating[]'] === undefined ? ['safe', 'suggestive', 'erotica'] : asList(params['contentRating[]']);
+            const matches = [];
+            for (let n = 1; n <= LIBRARY_SIZE; n += 1) {
+                if (title && `series ${n}`.includes(title) && ratings.includes(contentRatingOf(n))) matches.push(n);
             }
-            return { status: 200, data: { result: 'ok', response: 'collection', data: rows, limit: 10, offset: 0, total: rows.length } };
+            const rows = matches.slice(0, limit).map((n) => manga(n, asList(params['includes[]']).length > 0));
+            return { status: 200, data: { result: 'ok', response: 'collection', data: rows, limit, offset: 0, total: matches.length } };
         }
         if (path === '/manga/status' && method === 'get') {
             /** @type {Record<string, string>} */
@@ -276,6 +320,9 @@ module.exports = {
     chapterId,
     chapters,
     statusOf,
+    seriesStatusOf,
+    contentRatingOf,
+    statistics,
     ratingOf,
     ACCOUNTS,
     TOKENS,

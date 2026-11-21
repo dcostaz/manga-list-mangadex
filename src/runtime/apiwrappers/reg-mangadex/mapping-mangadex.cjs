@@ -15,9 +15,34 @@
  *  - a Chapter resource `{ id, attributes: { volume, chapter, title, translatedLanguage, externalUrl } }`;
  *  - ratings `{ <mangaId>: number }` (integers 1–10, only for rated manga), the reading-status map
  *    `{ <mangaId>: token }`.
+ *  - From contract 4.4.0 (§2.4.1) the record a search candidate carries (A32) and lookup's display part (A33) also read
+ *    the Manga's `originalLanguage`, `publicationDemographic`, `contentRating`, `lastVolume`, `links`
+ *    (`{ <key>: id | slug | full URL }`), its `manga` relationships' `related`, and the statistics the client reads
+ *    for lookup (MangaDexStatistics in client-mangadex.cjs).
  */
 
-const { markCached, notFoundEntry } = require('@manga-list/plugin-sdk');
+const { markCached, notFoundEntry, CONTENT_RATINGS } = require('@manga-list/plugin-sdk');
+
+/** @typedef {import('@manga-list/plugin-sdk').PluginMatchCandidate} PluginMatchCandidate */
+/** @typedef {import('@manga-list/plugin-sdk').PluginEntryRecord} PluginEntryRecord */
+/** @typedef {import('@manga-list/plugin-sdk').PluginEntryDetail} PluginEntryDetail */
+/** @typedef {import('@manga-list/plugin-sdk').PluginEntryDisplay} PluginEntryDisplay */
+/** @typedef {import('@manga-list/plugin-sdk').PluginDisplayTitle} PluginDisplayTitle */
+/** @typedef {import('@manga-list/plugin-sdk').PluginDisplayTag} PluginDisplayTag */
+/** @typedef {import('@manga-list/plugin-sdk').PluginDisplayLink} PluginDisplayLink */
+/** @typedef {import('@manga-list/plugin-sdk').PluginDisplayRelation} PluginDisplayRelation */
+/** @typedef {import('@manga-list/plugin-sdk').PluginDisplayRating} PluginDisplayRating */
+/** @typedef {import('@manga-list/plugin-sdk').PluginSeriesStatus} PluginSeriesStatus */
+/** @typedef {import('@manga-list/plugin-sdk').PluginContentRating} PluginContentRating */
+/** @typedef {import('./client-mangadex.cjs').MangaDexManga} MangaDexManga */
+/** @typedef {import('./client-mangadex.cjs').MangaDexStatistics} MangaDexStatistics */
+/** @typedef {import('./client-mangadex.cjs').MangaDexSearchAnswer} MangaDexSearchAnswer */
+/** @typedef {import('./client-mangadex.cjs').MangaDexLookupRead} MangaDexLookupRead */
+/**
+ * A candidate as MangaDex answers it: the contract's, and the 256px cover thumbnail the host's card reads (kept
+ * from before 4.4.0, outside the typedef).
+ * @typedef {PluginMatchCandidate & { coverUrl?: string }} MangaDexCandidate
+ */
 
 const SITE = 'https://mangadex.org';
 const UPLOADS = 'https://uploads.mangadex.org';
@@ -111,7 +136,7 @@ function similarity(wanted, titles, containmentScore) {
 }
 
 /**
- * @typedef {{ fuzzyThreshold: number, containmentScore: number, candidateLimit: number, exactMatchPolicy: 'first' | 'highestScore' }} SearchPolicy
+ * @typedef {import('./client-mangadex.cjs').SearchPolicy} SearchPolicy
  * @typedef {{ row: any, matchType: 'exact' | 'fuzzy', similarity: number, index: number }} RankedRow
  */
 
@@ -168,12 +193,13 @@ function coverUrl(manga) {
     return fileName && manga && typeof manga.id === 'string' ? `${UPLOADS}/covers/${manga.id}/${fileName}.256.jpg` : null;
 }
 
-/** MangaDex's publication status → the contribution's closed set. @param {unknown} status */
+/**
+ * MangaDex's publication status → the contribution's closed set (A34: `cancelled` is its own from 4.4.0).
+ * @param {unknown} status @returns {PluginSeriesStatus}
+ */
 function seriesStatus(status) {
     const s = typeof status === 'string' ? status.toLowerCase() : '';
-    if (s === 'completed') return 'completed';
-    if (s === 'hiatus') return 'hiatus';
-    if (s === 'ongoing') return 'ongoing';
+    if (s === 'completed' || s === 'hiatus' || s === 'ongoing' || s === 'cancelled') return s;
     return 'unknown';
 }
 
@@ -193,7 +219,7 @@ function contributors(manga, type) {
         .map((name) => ({ name, type: role }));
 }
 
-/** @param {any} manga */
+/** @param {any} manga @returns {import('@manga-list/plugin-sdk').PluginLinkContribution} */
 function contribution(manga) {
     const a = attrs(manga);
     const id = String(manga.id);
@@ -201,7 +227,7 @@ function contribution(manga) {
     const genres = tags.filter((/** @type {any} */ t) => t && t.attributes && t.attributes.group === 'genre').map(tagName).filter(Boolean);
     const others = tags.filter((/** @type {any} */ t) => t && t.attributes && t.attributes.group !== 'genre').map(tagName).filter(Boolean);
     const formats = tags.filter((/** @type {any} */ t) => t && t.attributes && t.attributes.group === 'format').map(tagName).filter(Boolean);
-    /** @type {Record<string, any>} */
+    /** @type {import('@manga-list/plugin-sdk').PluginLinkContribution} */
     const out = { pluginEntryId: id, syncedAt: new Date().toISOString(), seriesStatus: seriesStatus(a.status) };
     const title = primaryTitle(manga);
     if (title) out.displayTitle = title;
@@ -221,6 +247,282 @@ function contribution(manga) {
     out.seriesType = formats[0] || 'Manga';
     out.sourceLinks = [{ siteId: 'mangadex', siteLabel: 'MangaDex', seriesUrl: canonicalUrl(id), isPrimary: true }];
     return out;
+}
+
+// ── the record and its display part (contract 4.4.0, §2.4.1: A32, A33) ───────────────────────────────────────
+
+/**
+ * Drop what MangaDex does not hold: a field is absent, never null, '', [] or {} (A32).
+ * @template {object} T
+ * @param {T} obj
+ * @returns {T}
+ */
+function held(obj) {
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const [key, value] of Object.entries(obj)) {
+        if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+        if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+        out[key] = value;
+    }
+    // Only keys of obj were copied, each with its own value: out is obj less the fields it does not hold.
+    return /** @type {T} */ (out);
+}
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** A Manga's attributes, or none. @param {MangaDexManga} manga @returns {Record<string, unknown>} */
+const attributesOf = (manga) => (isRecord(manga.attributes) ? manga.attributes : {});
+
+/** Each `[language, text]` of a `{ <lang>: string }` map with a value, in MangaDex's order. @param {unknown} map @returns {Array<[string, string]>} */
+function languageEntries(map) {
+    if (!isRecord(map)) return [];
+    /** @type {Array<[string, string]>} */
+    const out = [];
+    for (const [language, value] of Object.entries(map)) {
+        const t = text(value);
+        if (t) out.push([language, t]);
+    }
+    return out;
+}
+
+/** @param {unknown} value @returns {number | undefined} a number MangaDex wrote as a string (lastChapter, lastVolume) */
+function numeric(value) {
+    const t = text(value);
+    const n = t ? Number(t) : NaN;
+    return Number.isFinite(n) ? n : undefined;
+}
+
+/** The language part of a code (`zh-hk` → `zh`). @param {string} code */
+const baseLanguage = (code) => code.toLowerCase().split('-')[0];
+
+/**
+ * A title's kind: MangaDex marks a romanization with `-ro` (`ja-ro`, `ko-ro`, `zh-ro`); a title in the work's original
+ * language is its native title; any other is an alternate.
+ * @param {string} language @param {string} original @returns {PluginDisplayTitle['kind']}
+ */
+function titleKind(language, original) {
+    if (/-ro$/i.test(language)) return 'romanized';
+    if (original && baseLanguage(language) === baseLanguage(original)) return 'native';
+    return 'alternate';
+}
+
+/**
+ * Every title with its language: the main title (`attributes.title`) first, then `altTitles` in MangaDex's order,
+ * a title repeated left out.
+ * @param {MangaDexManga} manga @returns {PluginDisplayTitle[]}
+ */
+function displayTitles(manga) {
+    const a = attributesOf(manga);
+    const original = text(a.originalLanguage);
+    /** @type {PluginDisplayTitle[]} */
+    const out = [];
+    const seen = new Set();
+    /** @param {string} title @param {string} language @param {PluginDisplayTitle['kind']} kind */
+    const add = (title, language, kind) => {
+        if (seen.has(title)) return;
+        seen.add(title);
+        out.push(language ? { title, language, kind } : { title, kind });
+    };
+    languageEntries(a.title).forEach(([language, title], index) => add(title, language, index === 0 ? 'main' : titleKind(language, original)));
+    for (const entry of Array.isArray(a.altTitles) ? a.altTitles : []) {
+        for (const [language, title] of languageEntries(entry)) add(title, language, titleKind(language, original));
+    }
+    return out;
+}
+
+/**
+ * MangaDex writes descriptions in Markdown; the contract's text is plain, its line breaks kept (§2.6): a link
+ * becomes its text, emphasis and heading marks and rule lines go.
+ * @param {string} markdown @returns {string}
+ */
+function plainText(markdown) {
+    return markdown
+        .replace(/\r\n?/g, '\n')
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/(\*\*|__)(.+?)\1/g, '$2')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+/** The tags with their group (genre, theme, format, content). @param {MangaDexManga} manga @returns {PluginDisplayTag[]} */
+function displayTags(manga) {
+    const list = attributesOf(manga).tags;
+    /** @type {PluginDisplayTag[]} */
+    const out = [];
+    for (const tag of Array.isArray(list) ? list : []) {
+        const name = tagName(tag);
+        if (!name) continue;
+        const group = isRecord(tag) && isRecord(tag.attributes) ? text(tag.attributes.group) : '';
+        out.push(group ? { name, group } : { name });
+    }
+    return out;
+}
+
+/**
+ * MangaDex's external link keys (its API documentation, "Manga links data"): a label, and how a stored id or slug
+ * becomes a link; a key stored as a full URL needs none. `kt`: the documentation names Kitsu's API addresses; the
+ * site's own page (`kitsu.io/manga/<id or slug>`) is used instead, UNVERIFIED. A key the documentation does not
+ * name (`bl`, seen live) is shown only when its value is a full URL.
+ * @type {Record<string, { label: string, url?: (value: string) => string }>}
+ */
+const LINK_KEYS = {
+    al: { label: 'AniList', url: (v) => `https://anilist.co/manga/${v}` },
+    ap: { label: 'Anime-Planet', url: (v) => `https://www.anime-planet.com/manga/${v}` },
+    bw: { label: 'BookWalker', url: (v) => `https://bookwalker.jp/${v}` },
+    mu: { label: 'MangaUpdates', url: (v) => `https://www.mangaupdates.com/series.html?id=${v}` },
+    nu: { label: 'NovelUpdates', url: (v) => `https://www.novelupdates.com/series/${v}` },
+    kt: { label: 'Kitsu', url: (v) => `https://kitsu.io/manga/${v}` },
+    mal: { label: 'MyAnimeList', url: (v) => `https://myanimelist.net/manga/${v}` },
+    amz: { label: 'Amazon' },
+    ebj: { label: 'eBookJapan' },
+    cdj: { label: 'CDJapan' },
+    raw: { label: 'Official raw' },
+    engtl: { label: 'Official English' },
+};
+
+/** @param {string} value */
+const isUrl = (value) => /^https?:\/\//i.test(value);
+
+/** MangaDex's external links, each a label and a link. @param {MangaDexManga} manga @returns {PluginDisplayLink[]} */
+function displayLinks(manga) {
+    const links = attributesOf(manga).links;
+    /** @type {PluginDisplayLink[]} */
+    const out = [];
+    if (!isRecord(links)) return out;
+    for (const [key, raw] of Object.entries(links)) {
+        const value = text(raw);
+        if (!value) continue;
+        const known = Object.prototype.hasOwnProperty.call(LINK_KEYS, key) ? LINK_KEYS[key] : null;
+        if (isUrl(value)) out.push({ label: known ? known.label : key, url: value });
+        else if (known && known.url) out.push({ label: known.label, url: known.url(encodeURI(value)) });
+    }
+    return out;
+}
+
+/** The related works: the relation and the id (their titles need a read of each). @param {MangaDexManga} manga @returns {PluginDisplayRelation[]} */
+function displayRelations(manga) {
+    /** @type {PluginDisplayRelation[]} */
+    const out = [];
+    for (const r of Array.isArray(manga.relationships) ? manga.relationships : []) {
+        const relation = text(r.related);
+        if (r.type === 'manga' && relation && typeof r.id === 'string' && r.id) out.push({ relation, pluginEntryId: r.id, url: canonicalUrl(r.id) });
+    }
+    return out;
+}
+
+/**
+ * The main cover's sizes: MangaDex's 256px and 512px thumbnails and the original (the thumbnails' widths are their
+ * file names'; the original's is not in the answer).
+ * @param {MangaDexManga} manga @returns {PluginEntryDisplay['cover']}
+ */
+function displayCover(manga) {
+    const fileName = coverFileName(manga);
+    if (!fileName) return undefined;
+    const original = `${UPLOADS}/covers/${manga.id}/${fileName}`;
+    return { sizes: [{ url: `${original}.256.jpg`, width: 256 }, { url: `${original}.512.jpg`, width: 512 }, { url: original }] };
+}
+
+/** @param {unknown} value @returns {PluginContentRating | undefined} */
+function contentRating(value) {
+    return CONTENT_RATINGS.find((rating) => rating === value);
+}
+
+/**
+ * The display part (A33): what the Manga resource holds beyond the contribution, as MangaDex holds it; with the
+ * statistics (a lookup's second read), MangaDex's rating out of 10 and its follows. The rating is the average of the
+ * users' votes, the figure the card brief's samples give (§4.1, §9: 8.73 average beside an 8.54 Bayesian).
+ * @param {MangaDexManga} manga @param {MangaDexStatistics | null} [statistics] @returns {PluginEntryDisplay}
+ */
+function display(manga, statistics = null) {
+    const a = attributesOf(manga);
+    const rating = statistics && statistics.rating;
+    /** @type {PluginDisplayRating[]} */
+    const ratings = rating && rating.average !== null && rating.average >= 0 && rating.average <= 10
+        ? [rating.votes !== null ? { source: 'MangaDex', value: rating.average, scale: 10, votes: rating.votes } : { source: 'MangaDex', value: rating.average, scale: 10 }]
+        : [];
+    const languages = Array.isArray(a.availableTranslatedLanguages) ? a.availableTranslatedLanguages.map(text).filter(Boolean) : [];
+    /** @type {PluginEntryDisplay} */
+    const out = {
+        titles: displayTitles(manga),
+        descriptions: languageEntries(a.description).map(([language, t]) => ({ text: plainText(t), language })).filter((d) => d.text),
+        cover: displayCover(manga),
+        originalLanguage: text(a.originalLanguage),
+        demographic: text(a.publicationDemographic),
+        contentRating: contentRating(a.contentRating),
+        dates: held({ updated: text(a.updatedAt) }),
+        volumes: held({ final: numeric(a.lastVolume) }),
+        chapters: held({ final: numeric(a.lastChapter) }),
+        tags: displayTags(manga),
+        ratings,
+        popularity: statistics && statistics.follows !== null ? { follows: statistics.follows } : undefined,
+        relations: displayRelations(manga),
+        links: displayLinks(manga),
+        translations: [...new Set(languages)].map((language) => ({ language })),
+    };
+    return held(out);
+}
+
+/**
+ * A32: the record a search candidate carries, from the search answer's row alone, without its identity (the
+ * candidate holds pluginEntryId, canonicalUrl, cached, fetchedAt) and without placeholders: no `seriesType` where
+ * MangaDex has no format tag, no `seriesStatus` where it has no status.
+ * @param {MangaDexManga} manga @returns {PluginEntryRecord}
+ */
+function record(manga) {
+    const a = attributesOf(manga);
+    const tags = displayTags(manga);
+    const status = text(a.status);
+    /** @type {PluginEntryRecord} */
+    const out = {
+        displayTitle: primaryTitle(manga),
+        altTitles: altTitles(manga),
+        authors: contributors(manga, 'author'),
+        artists: contributors(manga, 'artist'),
+        description: isRecord(a.description) ? text(a.description.en) : undefined,
+        coverUrl: coverUrl(manga) || undefined,
+        seriesStatus: status ? seriesStatus(status) : undefined,
+        genres: tags.filter((t) => t.group === 'genre').map((t) => t.name),
+        tags: tags.filter((t) => t.group !== 'genre').map((t) => t.name),
+        year: typeof a.year === 'number' && Number.isFinite(a.year) ? a.year : undefined,
+        seriesType: tags.filter((t) => t.group === 'format').map((t) => t.name)[0],
+        display: display(manga),
+    };
+    return held(out);
+}
+
+/**
+ * One candidate: the contract's fields, the cover thumbnail, and the record (A32); a cached answer says so.
+ * @param {MangaDexManga} row @param {number} score @param {MangaDexSearchAnswer} found @returns {MangaDexCandidate}
+ */
+function candidate(row, score, found) {
+    const cover = coverUrl(row);
+    /** @type {MangaDexCandidate} */
+    const out = {
+        pluginEntryId: String(row.id),
+        title: primaryTitle(row),
+        altTitles: altTitles(row),
+        confidence: Math.round(score * 100) / 100,
+        canonicalUrl: canonicalUrl(row.id),
+        ...(cover ? { coverUrl: cover } : {}),
+        detail: record(row),
+    };
+    return found.cached ? markCached(out, found.fetchedAt) : out;
+}
+
+/**
+ * A35: every row MangaDex answered for the query, in its order, at most the cap (A36); none filtered out. Each
+ * row's confidence is still its similarity to the query.
+ * @param {MangaDexSearchAnswer} found @returns {Array<{ row: MangaDexManga, score: number }>}
+ */
+function everyRow(found) {
+    return found.rows.slice(0, found.cap).map((row) => {
+        const match = similarity([found.query], candidateTitles(row), found.policy.containmentScore);
+        return { row, score: match.exact ? 1 : match.similarity };
+    });
 }
 
 /** The series' volatile state (A4): its publication status, final chapter and last change. @param {any} manga */
@@ -258,24 +560,27 @@ const volumeOrder = (volume) => {
 
 module.exports = {
     /**
-     * @param {{ query: string, rows: any[], cached: boolean, fetchedAt: string | null, policy: SearchPolicy }} found
+     * Without `allHits`, the rows ranked and filtered by the search.* settings, as always (*Link a source*); with it
+     * (A35, Tracker Search), every row MangaDex answered. Each candidate carries its record (A32).
+     * @param {MangaDexSearchAnswer} found @returns {MangaDexCandidate[]}
      */
     search(found) {
-        return rankRows(found.rows, [found.query], found.policy).map(({ row, similarity: score }) => {
-            const candidate = {
-                pluginEntryId: String(row.id),
-                title: primaryTitle(row),
-                altTitles: altTitles(row),
-                confidence: Math.round(score * 100) / 100,
-                canonicalUrl: canonicalUrl(row.id),
-                ...(coverUrl(row) ? { coverUrl: coverUrl(row) } : {}),
-            };
-            return found.cached ? markCached(candidate, found.fetchedAt) : candidate;
-        });
+        const chosen = found.allHits
+            ? everyRow(found)
+            : rankRows(found.rows, [found.query], found.policy).map(({ row, similarity: score }) => ({ row, score }));
+        return chosen.map(({ row, score }) => candidate(row, score, found));
     },
 
-    /** @param {any} manga */
-    lookup: (manga) => ({ ...contribution(manga), canonicalUrl: canonicalUrl(manga.id) }),
+    /**
+     * `search.lookup` (A33): the entry in full, its display part with MangaDex's statistics where that read answered.
+     * @param {MangaDexLookupRead} read @returns {PluginEntryDetail}
+     */
+    lookup(read) {
+        const shown = display(read.manga, read.statistics);
+        /** @type {PluginEntryDetail} */
+        const detail = { ...contribution(read.manga), canonicalUrl: canonicalUrl(read.manga.id) };
+        return Object.keys(shown).length ? { ...detail, display: shown } : detail;
+    },
 
     /**
      * A31: a contribution answered from the cache says so, and when it was fetched.
@@ -440,4 +745,5 @@ module.exports = {
     _similarity: similarity,
     _altTitles: altTitles,
     _chapterLabel: chapterLabel,
+    _plainText: plainText,
 };
