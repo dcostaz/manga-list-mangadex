@@ -30,9 +30,9 @@
  *  - `GET /manga` answers 10 rows unless asked for a `limit`, and leaves pornographic titles out unless asked
  *    `contentRating[]` for them (the card brief §4.1; the id read already asks for every rating).
  *  - `GET /statistics/manga/{id}` answers one manga's statistics keyed by its id:
- *    `{ statistics: { <id>: { rating: { average, bayesian, distribution }, follows, comments } } }`. UNVERIFIED in
- *    this repo: the shape is MangaDex's API documentation as recalled, and the live values the card brief §4.1 names
- *    (an average, a Bayesian, a 1–10 distribution, follows); no capture of the answer is kept here.
+ *    `{ result, statistics: { <id>: { rating: { average, bayesian, distribution }, follows, comments,
+ *    unavailableChaptersCount } } }`. Checked against Manga List sub-plan 7.6's live capture of 2026-11-19
+ *    (*Sousou no Frieren*: average 8.7338, Bayesian 8.538, follows 2,297; the capture is kept outside this repo).
  */
 
 const { PluginError, isPluginError, resultCapOf } = require('@manga-list/plugin-sdk');
