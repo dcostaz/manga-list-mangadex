@@ -27,9 +27,71 @@
  *    not reflect. Removing a title from the account is both (A29, owner Decision 20).
  *  - An empty map (`statuses`, `ratings`) is serialized as `[]`.
  *  - An at-home server's `baseUrl` is valid for its chapter only and for 15 minutes: it is resolved on every call.
+ *  - `GET /manga` answers 10 rows unless asked for a `limit`, and leaves pornographic titles out unless asked
+ *    `contentRating[]` for them (the card brief §4.1; the id read already asks for every rating).
+ *  - `GET /statistics/manga/{id}` answers one manga's statistics keyed by its id:
+ *    `{ statistics: { <id>: { rating: { average, bayesian, distribution }, follows, comments } } }`. UNVERIFIED in
+ *    this repo: the shape is MangaDex's API documentation as recalled, and the live values the card brief §4.1 names
+ *    (an average, a Bayesian, a 1–10 distribution, follows); no capture of the answer is kept here.
  */
 
-const { PluginError, isPluginError } = require('@manga-list/plugin-sdk');
+const { PluginError, isPluginError, resultCapOf } = require('@manga-list/plugin-sdk');
+
+/**
+ * MangaDex's statistics for one manga, as far as this plugin reads them (`GET /statistics/manga/{id}`).
+ * @typedef {{ average: number | null, bayesian: number | null, votes: number | null }} MangaDexRatingStatistics
+ * @typedef {{ rating: MangaDexRatingStatistics | null, follows: number | null }} MangaDexStatistics
+ */
+
+/**
+ * A MangaDex Manga resource (JSON:API) as this plugin holds it: an id, and MangaDex's own attributes and
+ * relationships, each value narrowed where the mapping reads it.
+ * @typedef {{ id: string, type?: string, related?: unknown, attributes?: Record<string, unknown> }} MangaDexRelationship
+ * @typedef {{ id: string, type?: string, attributes?: Record<string, unknown>, relationships?: MangaDexRelationship[] }} MangaDexManga
+ */
+
+/**
+ * What the client's `search` answers the mapping: the query, MangaDex's rows, whether they came from the cache, and
+ * the search.* policy; `allHits` (A35) and its cap (A36) when Tracker Search asked for every hit.
+ * @typedef {{ fuzzyThreshold: number, containmentScore: number, candidateLimit: number, exactMatchPolicy: 'first' | 'highestScore' }} SearchPolicy
+ * @typedef {{ query: string, rows: MangaDexManga[], cached: boolean, fetchedAt: string | null, policy: SearchPolicy, allHits: boolean, cap: number }} MangaDexSearchAnswer
+ */
+
+/**
+ * What the client's `lookup` answers the mapping: the manga and its statistics, null when that read failed (A33: a
+ * failed statistics read leaves the rest of the record).
+ * @typedef {{ manga: MangaDexManga, statistics: MangaDexStatistics | null }} MangaDexLookupRead
+ */
+
+/**
+ * A row MangaDex answered that is a resource with an id; anything else in `data[]` is not a manga.
+ * @param {unknown} row
+ * @returns {row is MangaDexManga}
+ */
+const isManga = (row) => !!row && typeof row === 'object' && typeof (/** @type {{ id?: unknown }} */ (row)).id === 'string';
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** @param {unknown} value @returns {number | null} */
+const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+/**
+ * One manga's statistics out of MangaDex's answer, keyed by its id; null when the answer holds none for it.
+ * @param {unknown} body @param {string} id @returns {MangaDexStatistics | null}
+ */
+function statisticsOf(body, id) {
+    const map = isRecord(body) && isRecord(body.statistics) ? body.statistics : null;
+    const entry = map && isRecord(map[id]) ? map[id] : null;
+    if (!entry) return null;
+    const rating = isRecord(entry.rating) ? entry.rating : null;
+    const distribution = rating && isRecord(rating.distribution) ? Object.values(rating.distribution).map(finite) : [];
+    const votes = distribution.length ? distribution.reduce((/** @type {number} */ sum, n) => sum + (n || 0), 0) : null;
+    return {
+        rating: rating ? { average: finite(rating.average), bayesian: finite(rating.bayesian), votes } : null,
+        follows: finite(entry.follows),
+    };
+}
 
 const UPLOADS = 'https://uploads.mangadex.org';
 /** The `includes[]` a manga read asks for: names of authors and artists, and the main cover's file name. */
@@ -227,7 +289,7 @@ function createClient({ settings, utils, addNormalizer }) {
     };
     /**
      * The search.* settings, handed to the mapping with the rows it ranks.
-     * @type {{ fuzzyThreshold: number, containmentScore: number, candidateLimit: number, exactMatchPolicy: 'first' | 'highestScore' }}
+     * @type {SearchPolicy}
      */
     const policy = {
         fuzzyThreshold: num('search.fuzzyThreshold', 0.6),
@@ -268,18 +330,44 @@ function createClient({ settings, utils, addNormalizer }) {
             return (await mangaRead(id, how)).value;
         }
 
-        /** One title search, from the scope's cache unless refreshing. @param {string} title @param {boolean} useCache */
-        async function searchRows(title, useCache) {
-            const key = `search:${sanitize(title)}`;
+        /**
+         * One title search, from the scope's cache unless refreshing. With a cap (Tracker Search's `allHits`, A35/A36)
+         * MangaDex is asked for that many rows and every content rating, and the answer is cached under its own key
+         * (the cap in it), so a filtered search's rows are never reused as every hit, nor the reverse (Decision 28).
+         * @param {string} title @param {boolean} useCache @param {number | null} cap
+         * @returns {Promise<{ rows: MangaDexManga[], cached: boolean, fetchedAt: string | null }>}
+         */
+        async function searchRows(title, useCache, cap) {
+            const key = cap ? `search-all:${cap}:${sanitize(title)}` : `search:${sanitize(title)}`;
             if (useCache) {
-                const hit = /** @type {any} */ (await cache.get(key));
-                if (hit && Array.isArray(hit.rows) && hit.rows.length) return { rows: hit.rows, cached: true, fetchedAt: typeof hit.fetchedAt === 'string' ? hit.fetchedAt : null };
+                const hit = await cache.get(key);
+                if (isRecord(hit) && Array.isArray(hit.rows) && hit.rows.length) {
+                    return { rows: hit.rows.filter(isManga), cached: true, fetchedAt: typeof hit.fetchedAt === 'string' ? hit.fetchedAt : null };
+                }
             }
-            const body = (await authed({ method: 'get', url: endpoint(settings, 'manga'), params: { title, 'includes[]': MANGA_INCLUDES }, endpoint: 'manga', timeoutKind: 'search' })).data;
+            /** @type {Record<string, unknown>} */
+            const params = cap
+                ? { title, 'includes[]': MANGA_INCLUDES, limit: cap, 'contentRating[]': ALL_CONTENT_RATINGS }
+                : { title, 'includes[]': MANGA_INCLUDES };
+            const body = (await authed({ method: 'get', url: endpoint(settings, 'manga'), params, endpoint: 'manga', timeoutKind: 'search' })).data;
             const rows = collection(body, `the search for '${title}'`);
             const fetchedAt = new Date().toISOString();
             if (rows.length) await cache.set(key, { rows, fetchedAt }, ttl('searchResults', 3600));
-            return { rows, cached: false, fetchedAt };
+            return { rows: rows.filter(isManga), cached: false, fetchedAt };
+        }
+
+        /**
+         * One manga's statistics (its rating and follows), read through the scope's cache for `cache.ttl.default`:
+         * they are MangaDex's volatile state. @param {string} id @returns {Promise<MangaDexStatistics | null>}
+         */
+        async function statistics(id) {
+            const read = await cache.readThrough(`statistics:${id}`, { ttlSeconds: ttl('default', 3600) }, async () => {
+                const body = (await authed({ method: 'get', url: endpoint(settings, 'statistics', { id }), endpoint: 'statistics' })).data;
+                return statisticsOf(body, id);
+            });
+            const value = read.value;
+            // isRecord() just checked it: readThrough holds what statisticsOf() answered, a MangaDexStatistics or null.
+            return isRecord(value) ? /** @type {MangaDexStatistics} */ (value) : null;
         }
 
         /** Manga by id, 100 per call, every content rating. @param {string[]} ids @returns {Promise<any[]>} */
@@ -330,15 +418,37 @@ function createClient({ settings, utils, addNormalizer }) {
         }
 
         return {
-            /** @param {string} query @param {{ refresh?: boolean }} [options] */
+            /**
+             * The given query only (the host sends a search's titles one per call, A36). `allHits` (A35, Tracker
+             * Search) asks MangaDex for every hit up to the result cap, every content rating; without it, the search
+             * as always, which the mapping filters by the search.* settings.
+             * @param {string} query @param {import('@manga-list/plugin-sdk').PluginSearchOptions} [options]
+             * @returns {Promise<MangaDexSearchAnswer>}
+             */
             async search(query, options = {}) {
                 const q = typeof query === 'string' ? query.trim() : '';
-                if (!q) return { query: q, rows: [], cached: false, fetchedAt: null, policy };
-                const found = await searchRows(q, !(options && options.refresh === true));
-                return { query: q, ...found, policy };
+                const allHits = !!options && options.allHits === true;
+                const cap = resultCapOf(settings);
+                if (!q) return { query: q, rows: [], cached: false, fetchedAt: null, policy, allHits, cap };
+                const found = await searchRows(q, !(options && options.refresh === true), allHits ? cap : null);
+                return { query: q, ...found, policy, allHits, cap };
             },
-            /** @param {string} id */
-            lookup: (id) => manga(id, { useCache: true }),
+            /**
+             * The manga (A33: the record in full) and, a second read, its statistics; a failed statistics read leaves
+             * them null, never fails the lookup. @param {string} id @returns {Promise<MangaDexLookupRead>}
+             */
+            async lookup(id) {
+                const found = await manga(id, { useCache: true });
+                if (!isManga(found)) throw new PluginError('source_error', `MangaDex answered manga ${id} without its id`);
+                /** @type {MangaDexStatistics | null} */
+                let stats = null;
+                try {
+                    stats = await statistics(id);
+                } catch {
+                    // the statistics are supplementary: the manga is the lookup's answer
+                }
+                return { manga: found, statistics: stats };
+            },
             /** @param {string} id */
             /** A31: the source's own answer when the user asked for it. @param {string} id @param {{ refresh?: boolean }} [options] */
             enrich: (id, options) => mangaRead(id, { useCache: !(options && options.refresh === true) }),
@@ -350,7 +460,7 @@ function createClient({ settings, utils, addNormalizer }) {
             async searchTitle(title) {
                 const t = typeof title === 'string' ? title.trim() : '';
                 if (!t) return { rows: [], policy };
-                return { rows: (await searchRows(t, true)).rows, policy };
+                return { rows: (await searchRows(t, true, null)).rows, policy };
             },
             /** Every cover MangaDex holds for a known manga (raw Cover resources). @param {string} mangaId */
             covers: (mangaId) => covers(String(mangaId)),
@@ -499,4 +609,4 @@ function createClient({ settings, utils, addNormalizer }) {
     };
 }
 
-module.exports = { createClient, auth, endpoint, htmlNormalizer, UPLOADS, IDS_PER_CALL, FEED_PAGE };
+module.exports = { createClient, auth, endpoint, htmlNormalizer, statisticsOf, UPLOADS, IDS_PER_CALL, FEED_PAGE, ALL_CONTENT_RATINGS };

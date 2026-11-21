@@ -64,7 +64,7 @@ test('similarity: slugs compare punctuation- and case-blind; containment and wor
 });
 
 test('lookup and enrich: the contribution — roles from the relationships, genres apart from tags, the format as type, the cover thumbnail', () => {
-    const detail = mapping.lookup(manga(3));
+    const detail = mapping.lookup({ manga: manga(3), statistics: null });
     assert.deepEqual(validateResult('lookup', detail), []);
     assert.equal(detail.canonicalUrl, `https://mangadex.org/title/${mangaId(3)}`);
     assert.equal(detail.displayTitle, 'Series 3');
@@ -89,13 +89,102 @@ test('lookup and enrich: the contribution — roles from the relationships, genr
 });
 
 test('lookup: no format tag is "Manga"; an unknown publication status is "unknown"; relationships without names add no contributors', () => {
-    const bare = { id: 'bare', attributes: { title: { ja: 'タイトル' }, status: 'cancelled', tags: [] }, relationships: [{ id: 'x', type: 'author' }] };
-    const detail = mapping.lookup(bare);
+    const bare = { id: 'bare', attributes: { title: { ja: 'タイトル' }, status: 'abandoned', tags: [] }, relationships: [{ id: 'x', type: 'author' }] };
+    const detail = mapping.lookup({ manga: bare, statistics: null });
+    assert.deepEqual(validateResult('lookup', detail), []);
     assert.equal(detail.seriesType, 'Manga');
     assert.equal(detail.seriesStatus, 'unknown');
     assert.equal(detail.authors, undefined);
     assert.equal(detail.coverUrl, undefined);
     assert.equal(detail.displayTitle, 'タイトル');
+    assert.deepEqual(detail.display, { titles: [{ title: 'タイトル', language: 'ja', kind: 'main' }] }, 'a thin manga\'s display holds its title alone');
+});
+
+// ── contract 4.4.0: cancelled, the record, the display part (§2.4.1) ─────────────────────────────────────────
+
+test('seriesStatus: MangaDex\'s cancelled is cancelled (A34), in the contribution, the record and every status mapper', () => {
+    const cancelled = manga(7);
+    assert.equal(cancelled.attributes.status, 'cancelled');
+    assert.equal(mapping.lookup({ manga: cancelled, statistics: null }).seriesStatus, 'cancelled');
+    assert.equal(mapping.enrich({ value: cancelled, cached: false, fetchedAt: null }).contribution.seriesStatus, 'cancelled');
+    const [candidate] = mapping.search({ query: 'Series 7', rows: [cancelled], cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 });
+    assert.equal(candidate.detail.seriesStatus, 'cancelled');
+});
+
+test('search: each candidate carries the record its row holds, without its identity, and the display part the answer holds (A32)', () => {
+    const out = mapping.search({ query: 'Series 3', rows: [manga(3)], cached: true, fetchedAt: '2026-11-20T00:00:00.000Z', policy: POLICY, allHits: false, cap: 25 });
+    assert.deepEqual(validateResult('search', out), []);
+    const detail = out[0].detail;
+    for (const key of ['pluginEntryId', 'canonicalUrl', 'syncedAt', 'cached', 'fetchedAt', 'sourceLinks']) assert.equal(detail[key], undefined, `${key} is the candidate's`);
+    assert.deepEqual([out[0].cached, out[0].fetchedAt], [true, '2026-11-20T00:00:00.000Z']);
+    assert.deepEqual(
+        { ...detail, display: undefined },
+        {
+            displayTitle: 'Series 3', altTitles: ['シリーズ 3', 'Shiriizu 3'], authors: [{ name: 'Author 3', type: 'Author' }],
+            artists: [{ name: 'Artist 3', type: 'Artist' }], description: 'Series 3, a manga.',
+            coverUrl: `https://uploads.mangadex.org/covers/${mangaId(3)}/cover-3.jpg.256.jpg`, seriesStatus: 'completed',
+            genres: ['Action'], tags: ['School Life', 'Long Strip'], year: 2003, seriesType: 'Long Strip', display: undefined,
+        },
+    );
+    const cover = `https://uploads.mangadex.org/covers/${mangaId(3)}/cover-3.jpg`;
+    assert.deepEqual(detail.display, {
+        titles: [
+            { title: 'Series 3', language: 'en', kind: 'main' },
+            { title: 'シリーズ 3', language: 'ja', kind: 'native' },
+            { title: 'Shiriizu 3', language: 'ja-ro', kind: 'romanized' },
+        ],
+        descriptions: [{ text: 'Series 3, a manga.', language: 'en' }, { text: 'Série 3, um mangá.\n\nSite', language: 'pt-br' }],
+        cover: { sizes: [{ url: `${cover}.256.jpg`, width: 256 }, { url: `${cover}.512.jpg`, width: 512 }, { url: cover }] },
+        originalLanguage: 'ja',
+        contentRating: 'safe',
+        dates: { updated: '2026-10-01T00:00:00+00:00' },
+        volumes: { final: 7 },
+        chapters: { final: 43 },
+        tags: [{ name: 'Action', group: 'genre' }, { name: 'School Life', group: 'theme' }, { name: 'Long Strip', group: 'format' }],
+        relations: [{ relation: 'sequel', pluginEntryId: mangaId(4), url: `https://mangadex.org/title/${mangaId(4)}` }],
+        links: [
+            { label: 'AniList', url: 'https://anilist.co/manga/1003' },
+            { label: 'MangaUpdates', url: 'https://www.mangaupdates.com/series.html?id=mu3' },
+            { label: 'Amazon', url: 'https://www.amazon.co.jp/dp/B3' },
+        ],
+        translations: [{ language: 'en' }, { language: 'ja' }],
+    }, 'no ratings or follows: they need the statistics read (Decision 20); bl, an id MangaDex does not document, has no link');
+    assert.equal(detail.display.demographic, undefined, 'a manga with no demographic has none, never null');
+    assert.equal(mapping.search({ query: 'Series 4', rows: [manga(4)], cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 })[0].detail.display.demographic, 'seinen');
+});
+
+test('search: a thin row holds what it holds, nothing empty, no placeholder type or status (A32)', () => {
+    const out = mapping.search({ query: 'Thin', rows: [row('thin', 'Thin')], cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 });
+    assert.deepEqual(validateResult('search', out), []);
+    assert.deepEqual(out[0].detail, { displayTitle: 'Thin', display: { titles: [{ title: 'Thin', language: 'en', kind: 'main' }] } });
+});
+
+test('search with allHits (A35): every row MangaDex answered, in its order, none filtered out, at most the cap (A36)', () => {
+    const rows = [row('poor', 'Something Else Entirely'), row('exact', 'Weak Primary'), row('fuzzy', 'Weak Hero Primary'), ...Array.from({ length: 30 }, (_, i) => row(`r${i}`, `Other ${i}`))];
+    const filtered = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 });
+    assert.deepEqual(filtered.map((/** @type {any} */ c) => c.pluginEntryId), ['exact'], 'without allHits, the exact match alone, as always');
+    const every = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, allHits: true, cap: 25 });
+    assert.deepEqual(validateResult('search', every), []);
+    assert.equal(every.length, 25);
+    assert.deepEqual(every.slice(0, 3).map((/** @type {any} */ c) => [c.pluginEntryId, c.confidence]), [['poor', 0], ['exact', 1], ['fuzzy', 0.67]]);
+    assert.ok(every.every((/** @type {any} */ c) => c.detail && c.detail.displayTitle));
+});
+
+test('lookup (A33): the record in full with MangaDex\'s statistics — its average out of 10 with the votes, and its follows', () => {
+    const detail = mapping.lookup({ manga: manga(3), statistics: { rating: { average: 8.73, bayesian: 8.54, votes: 1200 }, follows: 2297 } });
+    assert.deepEqual(validateResult('lookup', detail), []);
+    assert.deepEqual(detail.display.ratings, [{ source: 'MangaDex', value: 8.73, scale: 10, votes: 1200 }]);
+    assert.deepEqual(detail.display.popularity, { follows: 2297 });
+    assert.equal(detail.display.titles[0].kind, 'main');
+    const unvoted = mapping.lookup({ manga: manga(3), statistics: { rating: { average: null, bayesian: null, votes: 0 }, follows: 0 } });
+    assert.equal(unvoted.display.ratings, undefined, 'no average: no rating, never a 0');
+    assert.deepEqual(unvoted.display.popularity, { follows: 0 });
+    const failed = mapping.lookup({ manga: manga(3), statistics: null });
+    assert.deepEqual([failed.display.ratings, failed.display.popularity, failed.displayTitle], [undefined, undefined, 'Series 3'], 'a failed statistics read leaves the rest');
+});
+
+test('plain text: MangaDex\'s Markdown loses its marks, links become their text, line breaks stay', () => {
+    assert.equal(mapping._plainText('**Bold** and __strong__\r\n\r\n\r\n# Heading\n---\n[A link](https://x.org) ![img](https://x.org/i.png)'), 'Bold and strong\n\nHeading\n\nA link img');
 });
 
 test('getReadingList: MangaDex\'s own status token passes through — on_hold, re_reading included (A6); titles and ratings joined by id', () => {
@@ -114,9 +203,9 @@ test('getReadingList: altTitles from the manga\'s attributes, the primary left o
     const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
-    assert.equal(tracker.manifest.pluginContractVersion, '4.3.0', 'validated as a 4.3.0 package: altTitles required');
+    assert.equal(tracker.manifest.pluginContractVersion, '4.4.0', 'validated as a 4.4.0 package: altTitles required (from 4.3.0)');
     const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
-    assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation at 4.3.0');
+    assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation from 4.3.0');
 });
 
 test('every status MangaDex returns is a key of the manifest\'s pull table, and push writes exactly those (F9: on_hold and re_reading, never paused)', () => {

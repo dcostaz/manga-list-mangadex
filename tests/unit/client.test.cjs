@@ -196,6 +196,86 @@ test('search: a repeat is answered from the cache with its fetch time; refresh a
     assert.equal(axios.calls.length, before);
 });
 
+/** The title searches MangaDex was asked. @param {any[]} calls */
+const titleSearches = (calls) => calls.filter((c) => c.url === `${BASE}/manga` && c.params && c.params.title !== undefined);
+
+test('search without allHits asks as always: no limit, MangaDex\'s default content ratings (Link a source, Decision 6)', async () => {
+    const { instance, axios } = await plugin();
+    await instance.search('Series 1', undefined, system());
+    const [call] = titleSearches(axios.calls);
+    assert.deepEqual(Object.keys(call.params).sort(), ['includes[]', 'title']);
+});
+
+test('search with allHits (A35, A36): the cap as the request\'s limit and every content rating; every hit answered, none filtered', async () => {
+    const { instance, axios } = await plugin();
+    const filtered = await instance.search('Series 1', undefined, system());
+    const every = await instance.search('Series 1', { allHits: true }, system());
+    const calls = titleSearches(axios.calls);
+    assert.equal(calls.length, 2, 'the filtered answer is never reused as every hit');
+    assert.equal(calls[1].params.title, 'Series 1', 'the given query only');
+    assert.equal(calls[1].params.limit, 25, 'search.resultCap, 25 by default');
+    assert.deepEqual(calls[1].params['contentRating[]'], ['safe', 'suggestive', 'erotica', 'pornographic']);
+    assert.deepEqual(calls[1].params['includes[]'], ['author', 'artist', 'cover_art']);
+    assert.deepEqual(filtered.map((/** @type {any} */ c) => c.pluginEntryId), [ID1]);
+    // Series 1, 10–19 and 100–105 hold "series 1": 17 rows, the pornographic ones (12, 16, 100, 104) among them
+    assert.equal(every.length, 17);
+    assert.ok(every.some((/** @type {any} */ c) => c.pluginEntryId === mangaId(12) && c.detail.display.contentRating === 'pornographic'));
+    assert.equal(every[0].pluginEntryId, ID1, 'MangaDex\'s order');
+    const capped = await plugin(undefined, { 'search.resultCap': 5 });
+    const five = await capped.instance.search('Series 1', { allHits: true }, system());
+    assert.equal(titleSearches(capped.axios.calls)[0].params.limit, 5);
+    assert.equal(five.length, 5);
+});
+
+test('search: allHits answers and filtered answers are cached apart, each keyed on what it asked (Decision 28)', async () => {
+    const { instance, axios, cache } = await plugin();
+    await instance.search('Series 1', { allHits: true }, system());
+    const filtered = await instance.search('Series 1', undefined, system());
+    assert.equal(titleSearches(axios.calls).length, 2, 'an allHits answer is never served as the filtered one');
+    assert.equal(filtered.length, 1);
+    const again = await instance.search('Series 1', { allHits: true }, system());
+    assert.equal(titleSearches(axios.calls).length, 2, 'a repeat of either is from the cache');
+    assert.equal(again.length, 17);
+    assert.equal(again[0].cached, true);
+    const fresh = await instance.search('Series 1', { allHits: true, refresh: true }, system());
+    assert.equal(titleSearches(axios.calls).length, 3);
+    assert.equal(fresh[0].cached, undefined);
+    const keys = [...cache.store.keys()].map(String);
+    assert.ok(keys.some((k) => k.endsWith('search-all:25:series 1')), 'the cap is in the allHits key');
+    assert.ok(keys.some((k) => k.endsWith(':search:series 1')), 'the filtered key is as before');
+    const capped = await plugin(undefined, { 'search.resultCap': 5 });
+    await capped.instance.search('Series 1', { allHits: true }, system());
+    await capped.instance.search('Series 1', { allHits: true }, system());
+    assert.equal(titleSearches(capped.axios.calls).length, 1);
+});
+
+test('lookup (A33): the manga, then its statistics in a second read of one id; rating and follows in the display part', async () => {
+    const { instance, axios } = await plugin();
+    const detail = await instance.lookup(ID2, system());
+    const stats = callsTo(axios.calls, `${BASE}/statistics/manga/${ID2}`);
+    assert.equal(stats.length, 1);
+    assert.match(stats[0].headers.Authorization, /^Bearer /, 'on the system credential, as the lookup\'s manga read');
+    assert.deepEqual(detail.display.ratings, [{ source: 'MangaDex', value: 8.5, scale: 10, votes: 8 }]);
+    assert.deepEqual(detail.display.popularity, { follows: 200 });
+    await instance.lookup(ID2, system());
+    assert.equal(callsTo(axios.calls, `${BASE}/statistics/manga/${ID2}`).length, 1, 'the statistics are cached like the plugin\'s other reads');
+    const unvoted = await instance.lookup(mangaId(5), system());
+    assert.equal(unvoted.display.ratings, undefined, 'no vote yet: no rating');
+    assert.deepEqual(unvoted.display.popularity, { follows: 500 });
+});
+
+test('lookup: a failed statistics read leaves the rest of the record; a manga not found fails before any statistics read', async () => {
+    const { instance } = await plugin((config) => (String(config.url).startsWith(`${BASE}/statistics/`) ? { status: 500, data: {} } : undefined));
+    const detail = await instance.lookup(ID2, system());
+    assert.equal(detail.displayTitle, 'Series 2');
+    assert.equal(detail.display.ratings, undefined);
+    assert.equal(detail.display.popularity, undefined);
+    assert.equal(detail.display.titles[0].title, 'Series 2');
+    const missing = await plugin();
+    await assert.rejects(missing.instance.lookup(MISSING, system()), coded('not_found'));
+    assert.equal(missing.axios.calls.some((c) => String(c.url).includes('/statistics/')), false);
+});
+
 test('lookup: full detail from one authenticated read; a manga MangaDex does not have is not_found', async () => {
     const { instance, axios } = await plugin();
     const detail = await instance.lookup(ID2, system());

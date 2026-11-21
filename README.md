@@ -5,10 +5,12 @@
 [![download-runtime-zip](https://img.shields.io/badge/download-runtime_zip-0969da?logo=github)](https://github.com/dcostaz/manga-list-mangadex/releases/download/runtime-latest/manga-list-mangadex-runtime.zip)
 
 The manga-list tracker plugin for [MangaDex](https://mangadex.org), a manga reading site with a public API, a
-per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.3.0**
+per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.4.0**
 (`docs/plugins/host-capability-contract.md` in the host repo), built on `@manga-list/plugin-sdk` in the template's
 shape (`Plan-2026Q4-tracker-plugin-standardization.md`, Phase 4; the sync refactor's amendments A27–A30,
-`Plan-2026Q4-sync-refactor.md`).
+`Plan-2026Q4-sync-refactor.md`). 4.4.0 (§2.4.1, A32–A38; `Plan-2026Q4-interface-refactor-tracker-search.md`, Phase 2)
+adds what Tracker Search shows: each candidate's record, `lookup`'s display part, `cancelled`, and every hit on
+`allHits`.
 
 Settings reference: [docs/settings.md](docs/settings.md). What happened to each 3.x method:
 [docs/nothing-lost.md](docs/nothing-lost.md).
@@ -42,7 +44,16 @@ From MangaDex's API documentation and the 3.x wrapper's live-confirmed behaviour
   back to the password grant when the refresh is refused, and re-signs in once (and replays once) when MangaDex
   rejects a token (401). Tokens stay in memory, per credential slot; the host never stores them.
 - **Search is authenticated** (owner ruling 2026-07-17): `searchOptions.requiresCredential: true`. One
-  `GET /manga?title=` with `includes[]` author, artist and cover_art carries everything a candidate needs.
+  `GET /manga?title=` with `includes[]` author, artist and cover_art carries everything a candidate needs, its
+  record (`detail`, A32) included: titles with their language (main, alternate, native, romanized), descriptions per
+  language as plain text, the cover's sizes, original language, demographic, content rating, final volume and chapter,
+  tags with their group, related works, external links and translated languages; what a row lacks is absent. Without
+  `allHits` the rows are ranked and filtered by the `search.*` settings, as for *Link a source*; with it (A35, Tracker
+  Search only) the given title is asked for `search.resultCap` rows (25 by default, A36) and every content rating,
+  every row answered, cached apart from the filtered answer.
+- **Lookup** (A33) answers the manga in full and, a second read of one id, its statistics
+  (`GET /statistics/manga/{id}`): MangaDex's average rating out of 10 with its votes, and its follows. A failed
+  statistics read leaves the rest. A series MangaDex marks `cancelled` is `cancelled` (A34).
 - **The reading list**: `GET /manga/status` answers every manga the account has a reading status for, in one call;
   titles and alternate titles come from `GET /manga?ids[]=` and ratings from `GET /rating?manga[]=`, 100 ids per call.
   Every entry carries `altTitles` (A30): the manga's alternate titles, the primary left out, from that same title
@@ -90,4 +101,4 @@ ENABLE_REAL_RETRIEVE_TEST=1 [MDX_TEST_MANGA_ID=<uuid>] npm run test:integration
 ```
 
 `@manga-list/plugin-sdk` is a devDependency pinned to the contract's tag
-(`git+https://github.com/dcostaz/manga-list-plugin-sdk.git#v4.3.0`).
+(`git+https://github.com/dcostaz/manga-list-plugin-sdk.git#v4.4.0`).
