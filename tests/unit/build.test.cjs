@@ -37,6 +37,7 @@ test('the package holds the three layers, the manifest twice, the merged setting
             assert.equal(settings.settings[deleted], undefined, `${deleted} (Decision 5) does not ship`);
             assert.equal(settings.schema[deleted], undefined, `${deleted} has no schema entry`);
         }
+        assert.ok(!('credentials.primary' in settings.schema) && !('credentials.primary' in settings.settings), 'credentials.primary does not ship: a credential is never a setting');
         assert.equal(settings.settings['ui.icon'], root.iconPath, 'the icon the settings name is the one the package ships');
         assert.equal(settings.settings['api.authUrl'], 'https://auth.mangadex.org/realms/mangadex/protocol/openid-connect');
     } finally {
