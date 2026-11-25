@@ -11,6 +11,8 @@ decision deleted are gone: `cache.enabled`, `cache.provider`, `retry.retryableEr
 `ui.credentialsTemplate` (the credential fields are the manifest's `credentialOptions.fields`), the
 `rateLimit.perEndpoint.<name>` duplicates of `api.endpoints.<name>.throttle`, and `statusMapping.*` (the status
 tokens are the manifest's `syncOptions.statusVocabulary`; only MangaUpdates keeps a custom-list override).
+`credentials.primary` is gone too (Manga List's `Plan-2026Q4-plugin-credential-setting-cleanup.md`): a credential is
+never a setting. Its fields are the manifest's `credentialOptions.fields`, and the host keeps it in its keychain.
 
 ---
 
@@ -20,7 +22,6 @@ tokens are the manifest's `syncOptions.statusVocabulary`; only MangaUpdates keep
 |-----|---------|-------|
 | `ui.label` | `MangaDex` | Display name |
 | `ui.icon` | `images/mangadex-icon.svg` | The manifest's `iconPath` |
-| `credentials.primary` | `null` | The Settings panel's system-credential button; the credential is kept in the host's keychain, never here |
 
 ### Credential fields (the manifest's `credentialOptions.fields`, contract §1.4)
 

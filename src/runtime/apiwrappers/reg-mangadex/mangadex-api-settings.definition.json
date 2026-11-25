@@ -3,7 +3,7 @@
     "componentName": "MangaDexAPI",
     "description": "MangaDex runtime tracker package settings definition (tracker-specific extension)",
     "version": "1.0.0",
-    "lastModified": "2026-11-07T00:00:00.000Z",
+    "lastModified": "2026-11-25T00:00:00.000Z",
     "lifecycle": {
       "bootstrapPhase": "early",
       "dependencies": [],
@@ -13,7 +13,7 @@
       {
         "id": "general",
         "label": "Tracker Identity & Protocol",
-        "description": "Tracker display identity, authentication, and status protocol values",
+        "description": "Tracker display identity and status protocol values",
         "order": 10,
         "icon": "settings"
       },
@@ -294,35 +294,6 @@
       "isBasic": false,
       "category": "general",
       "order": 20
-    },
-    "credentials.primary": {
-      "type": "credential",
-      "required": false,
-      "default": null,
-      "label": "MangaDex Credentials",
-      "description": "Securely store the MangaDex username/password/client keys required by the API wrapper.",
-      "helpText": "Opens the encrypted credential modal so operators can enter MangaDex username, password, client ID, and client secret without digging through non-tracker categories.",
-      "isBasic": true,
-      "readOnly": false,
-      "implementationStatus": "implemented",
-      "category": "general",
-      "order": 40,
-      "tags": [
-        "credentials",
-        "tracker",
-        "security"
-      ],
-      "uiHints": {
-        "widget": "credential",
-        "serviceName": "mangadex",
-        "credentialType": "tracker",
-        "credentialKeys": [
-          "username",
-          "password",
-          "client_id",
-          "client_secret"
-        ]
-      }
     },
     "connection.timeout.connect": {
       "type": "number",
