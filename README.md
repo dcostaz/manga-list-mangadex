@@ -5,12 +5,13 @@
 [![download-runtime-zip](https://img.shields.io/badge/download-runtime_zip-0969da?logo=github)](https://github.com/dcostaz/manga-list-mangadex/releases/download/runtime-latest/manga-list-mangadex-runtime.zip)
 
 The manga-list tracker plugin for [MangaDex](https://mangadex.org), a manga reading site with a public API, a
-per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.4.0**
+per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.5.0**
 (`docs/plugins/host-capability-contract.md` in the host repo), built on `@manga-list/plugin-sdk` in the template's
 shape (`Plan-2026Q4-tracker-plugin-standardization.md`, Phase 4; the sync refactor's amendments A27–A30,
 `Plan-2026Q4-sync-refactor.md`). 4.4.0 (§2.4.1, A32–A38; `Plan-2026Q4-interface-refactor-tracker-search.md`, Phase 2)
 adds what Tracker Search shows: each candidate's record, `lookup`'s display part, `cancelled`, and every hit on
-`allHits`.
+`allHits`. 4.5.0 (A39; `Plan-2026Q3-viewer-reading-experience.md`, Phase 6) has each chapter of `listChapters` carry its
+number and its pages where MangaDex states them, for the Viewer's chapter list.
 
 Settings reference: [docs/settings.md](docs/settings.md). What happened to each 3.x method:
 [docs/nothing-lost.md](docs/nothing-lost.md).
