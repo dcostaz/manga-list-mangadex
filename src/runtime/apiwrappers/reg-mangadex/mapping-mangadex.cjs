@@ -552,6 +552,26 @@ function chapterLabel(a) {
     return label;
 }
 
+/**
+ * A39 (4.5.0): the chapter's number as MangaDex numbers it, a decimal kept (`10.5`); none for a oneshot or a number
+ * that doesn't read as one (`10a`), never guessed.
+ * @param {Record<string, any>} a
+ * @returns {number | undefined}
+ */
+function chapterNumberOf(a) {
+    const chapter = text(a.chapter);
+    return chapter && /^\d+(\.\d+)?$/.test(chapter) ? Number(chapter) : undefined;
+}
+
+/**
+ * A39 (4.5.0): the pages MangaDex states the chapter has; none where it states none.
+ * @param {Record<string, any>} a
+ * @returns {number | undefined}
+ */
+function pageCountOf(a) {
+    return Number.isInteger(a.pages) && a.pages >= 0 ? a.pages : undefined;
+}
+
 /** @param {unknown} volume @returns {number} */
 const volumeOrder = (volume) => {
     const n = parseFloat(typeof volume === 'string' ? volume : '');
@@ -718,18 +738,25 @@ module.exports = {
 
     /**
      * External chapters (`externalUrl` set: hosted outside MangaDex, no pages) are left out; `ordering` is the feed's
-     * own order (asked `order[chapter]=asc`).
+     * own order (asked `order[chapter]=asc`). From 4.5.0 (A39) each carries its number and its pages where MangaDex
+     * states them, else neither.
      * @param {{ rows: any[], language: string, manga: any | null }} raw
      */
     listChapters(raw) {
         const chapters = (Array.isArray(raw.rows) ? raw.rows : [])
             .filter((row) => row && row.attributes && typeof row.attributes === 'object' && row.attributes.externalUrl == null)
-            .map((row, index) => ({
-                id: String(row.id),
-                label: chapterLabel(row.attributes),
-                ordering: index,
-                language: text(row.attributes.translatedLanguage) || raw.language,
-            }));
+            .map((row, index) => {
+                const chapterNumber = chapterNumberOf(row.attributes);
+                const pageCount = pageCountOf(row.attributes);
+                return {
+                    id: String(row.id),
+                    label: chapterLabel(row.attributes),
+                    ordering: index,
+                    language: text(row.attributes.translatedLanguage) || raw.language,
+                    ...(chapterNumber !== undefined ? { chapterNumber } : {}),
+                    ...(pageCount !== undefined ? { pageCount } : {}),
+                };
+            });
         const languages = raw.manga && Array.isArray(attrs(raw.manga).availableTranslatedLanguages)
             ? attrs(raw.manga).availableTranslatedLanguages.filter((/** @type {unknown} */ l) => typeof l === 'string')
             : [];
@@ -745,5 +772,6 @@ module.exports = {
     _similarity: similarity,
     _altTitles: altTitles,
     _chapterLabel: chapterLabel,
+    _chapterNumberOf: chapterNumberOf,
     _plainText: plainText,
 };

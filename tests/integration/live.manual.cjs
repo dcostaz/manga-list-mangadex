@@ -118,5 +118,8 @@ test('live: chapters and pages anonymously, as Retrieving calls them', { skip: r
     assert.ok(list.availableLanguages.includes('en'));
     const pages = await instance.listPages(id, list.chapters[0].id, context(null, 'user'));
     assert.ok(pages.length > 0);
-    console.log(`retrieve: ${list.chapters.length} chapters, first '${list.chapters[0].label}' with ${pages.length} pages; languages ${list.availableLanguages.join(', ')}`);
+    // A39 (4.5.0): the number and pages MangaDex states, the count the pages it serves.
+    const numbered = list.chapters.filter((/** @type {any} */ c) => typeof c.chapterNumber === 'number').length;
+    assert.equal(list.chapters[0].pageCount, pages.length, "the first chapter's stated pages are the pages served");
+    console.log(`retrieve: ${list.chapters.length} chapters (${numbered} numbered), first '${list.chapters[0].label}' (number ${list.chapters[0].chapterNumber}, ${list.chapters[0].pageCount} pages stated) with ${pages.length} pages; languages ${list.availableLanguages.join(', ')}`);
 });

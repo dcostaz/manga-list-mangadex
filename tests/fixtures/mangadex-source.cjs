@@ -111,10 +111,10 @@ const ratingOf = (n) => (n % 2 === 1 ? ((n % 10) || 10) : null);
 function chapters(n) {
     const base = n * 10;
     return [
-        { id: chapterId(base + 1), type: 'chapter', attributes: { volume: '1', chapter: '1', title: 'Start', translatedLanguage: 'en', externalUrl: null } },
-        { id: chapterId(base + 2), type: 'chapter', attributes: { volume: null, chapter: '2', title: null, translatedLanguage: 'en', externalUrl: null } },
-        { id: chapterId(base + 3), type: 'chapter', attributes: { volume: '1', chapter: '1', title: 'Hajimari', translatedLanguage: 'ja', externalUrl: null } },
-        { id: chapterId(base + 4), type: 'chapter', attributes: { volume: null, chapter: '3', title: 'Elsewhere', translatedLanguage: 'en', externalUrl: 'https://example.org/ch3' } },
+        { id: chapterId(base + 1), type: 'chapter', attributes: { volume: '1', chapter: '1', title: 'Start', translatedLanguage: 'en', externalUrl: null, pages: 18 } },
+        { id: chapterId(base + 2), type: 'chapter', attributes: { volume: null, chapter: '2', title: null, translatedLanguage: 'en', externalUrl: null, pages: 22 } },
+        { id: chapterId(base + 3), type: 'chapter', attributes: { volume: '1', chapter: '1', title: 'Hajimari', translatedLanguage: 'ja', externalUrl: null, pages: 18 } },
+        { id: chapterId(base + 4), type: 'chapter', attributes: { volume: null, chapter: '3', title: 'Elsewhere', translatedLanguage: 'en', externalUrl: 'https://example.org/ch3', pages: 0 } },
     ];
 }
 

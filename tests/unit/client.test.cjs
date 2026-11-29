@@ -555,8 +555,8 @@ test('listChapters: anonymous — no sign-in, no Authorization; external chapter
     const { instance, axios } = await plugin();
     const out = await instance.listChapters(ID1, undefined, anonymous());
     assert.deepEqual(out.chapters, [
-        { id: chapterId(11), label: 'Vol. 1 Ch. 1 - Start', ordering: 0, language: 'en' },
-        { id: chapterId(12), label: 'Ch. 2', ordering: 1, language: 'en' },
+        { id: chapterId(11), label: 'Vol. 1 Ch. 1 - Start', ordering: 0, language: 'en', chapterNumber: 1, pageCount: 18 },
+        { id: chapterId(12), label: 'Ch. 2', ordering: 1, language: 'en', chapterNumber: 2, pageCount: 22 },
     ]);
     assert.deepEqual(out.availableLanguages, ['en', 'ja']);
     assert.ok(axios.calls.every((c) => !c.headers || !c.headers.Authorization));

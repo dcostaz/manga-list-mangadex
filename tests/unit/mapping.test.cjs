@@ -203,7 +203,7 @@ test('getReadingList: altTitles from the manga\'s attributes, the primary left o
     const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
-    assert.equal(tracker.manifest.pluginContractVersion, '4.4.0', 'validated as a 4.4.0 package: altTitles required (from 4.3.0)');
+    assert.equal(tracker.manifest.pluginContractVersion, '4.5.0', 'validated as a 4.5.0 package: altTitles required (from 4.3.0)');
     const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
     assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation from 4.3.0');
 });
@@ -289,4 +289,13 @@ test('pickMatch: an exact match beats a fuzzy one and stops the search under "fi
     assert.equal(mapping.pickMatch(fuzzy.best, [row('e', 'Weak Primary')], ['Weak Primary'], { ...POLICY, exactMatchPolicy: 'highestScore' }).done, false);
     assert.equal(mapping.pickMatch(exact.best, [row('g', 'Weak Primary Hero')], ['Weak Primary'], POLICY).best.row.id, 'e', 'a fuzzy row never displaces an exact one');
     assert.deepEqual(mapping.pickMatch(null, [], ['x'], POLICY), { best: null, done: false });
+});
+
+test('listChapters: each chapter\'s number and pages where MangaDex states them, else neither (A39, 4.5.0)', () => {
+    const row = (/** @type {Record<string, unknown>} */ a) => ({ id: 'c', type: 'chapter', attributes: { volume: null, title: null, translatedLanguage: 'en', externalUrl: null, ...a } });
+    const out = mapping.listChapters({ rows: [row({ chapter: '10.5', pages: 20 }), row({ chapter: null, title: 'The One' }), row({ chapter: '10a', pages: 0 })], language: 'en', manga: null });
+    assert.deepEqual(validateResult('listChapters', out), []);
+    assert.deepEqual([out.chapters[0].chapterNumber, out.chapters[0].pageCount], [10.5, 20]);
+    assert.ok(!('chapterNumber' in out.chapters[1]) && !('pageCount' in out.chapters[1]), 'a oneshot: neither, never 0 or null');
+    assert.deepEqual([('chapterNumber' in out.chapters[2]), out.chapters[2].pageCount], [false, 0], 'a number that does not read as one is left out; a stated 0 is kept');
 });
