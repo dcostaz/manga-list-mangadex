@@ -2,7 +2,7 @@
   "pluginName": "mangadex",
   "displayName": "MangaDex",
   "pluginType": "tracker",
-  "pluginContractVersion": "4.5.0",
+  "pluginContractVersion": "4.8.0",
   "hostApiVersion": "1.0.0",
   "iconPath": "images/mangadex-icon.svg",
   "capabilities": [
