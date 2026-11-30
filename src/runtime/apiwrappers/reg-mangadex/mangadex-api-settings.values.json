@@ -11,42 +11,40 @@
     },
     "categories": [
       {
-        "id": "display",
-        "label": "Display & UI",
-        "description": "User interface and display options",
-        "order": 50,
-        "icon": "visibility"
-      },
-      {
         "id": "general",
-        "label": "General",
-        "description": "Basic configuration options",
+        "label": "Name",
+        "description": "Tracker display identity and status protocol values",
         "order": 10,
-        "icon": "settings"
+        "icon": "settings",
+        "page": "MangaDex",
+        "pageOrder": 30,
+        "group": "Plugin settings",
+        "groupOrder": 50
       },
       {
         "id": "network",
-        "label": "Network & API",
-        "description": "Network connections and external API configuration",
-        "order": 40,
-        "icon": "cloud"
-      },
-      {
-        "id": "paths",
-        "label": "Paths & Directories",
-        "description": "File system paths and directory configuration",
+        "label": "Connection",
+        "description": "Connection settings and API endpoint reference",
         "order": 20,
-        "icon": "folder"
+        "icon": "cloud",
+        "page": "MangaDex",
+        "pageOrder": 30,
+        "group": "Plugin settings",
+        "groupOrder": 50
       },
       {
         "id": "performance",
-        "label": "Performance & Caching",
-        "description": "Performance tuning and caching configuration",
+        "label": "Speed and reliability",
+        "description": "Caching, rate limiting, retry, and resilience configuration",
         "order": 30,
-        "icon": "speed"
+        "icon": "speed",
+        "page": "MangaDex",
+        "pageOrder": 30,
+        "group": "Plugin settings",
+        "groupOrder": 50
       }
     ],
-    "settingsContractVersion": "1.0.0"
+    "settingsContractVersion": "1.1.0"
   },
   "settings": {
     "api.authUrl": "https://auth.mangadex.org/realms/mangadex/protocol/openid-connect",
