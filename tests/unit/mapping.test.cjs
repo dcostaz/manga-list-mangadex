@@ -203,7 +203,7 @@ test('getReadingList: altTitles from the manga\'s attributes, the primary left o
     const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
-    assert.equal(tracker.manifest.pluginContractVersion, '4.5.0', 'validated as a 4.5.0 package: altTitles required (from 4.3.0)');
+    assert.equal(tracker.manifest.pluginContractVersion, '4.8.0', 'validated as a 4.8.0 package: altTitles required (from 4.3.0)');
     const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
     assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation from 4.3.0');
 });
