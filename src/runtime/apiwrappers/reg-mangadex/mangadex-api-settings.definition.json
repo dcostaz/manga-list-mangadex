@@ -12,27 +12,39 @@
     "categories": [
       {
         "id": "general",
-        "label": "Tracker Identity & Protocol",
+        "label": "Name",
         "description": "Tracker display identity and status protocol values",
         "order": 10,
-        "icon": "settings"
+        "icon": "settings",
+        "page": "MangaDex",
+        "pageOrder": 30,
+        "group": "Plugin settings",
+        "groupOrder": 50
       },
       {
         "id": "network",
-        "label": "Network & API",
+        "label": "Connection",
         "description": "Connection settings and API endpoint reference",
         "order": 20,
-        "icon": "cloud"
+        "icon": "cloud",
+        "page": "MangaDex",
+        "pageOrder": 30,
+        "group": "Plugin settings",
+        "groupOrder": 50
       },
       {
         "id": "performance",
-        "label": "Performance & Reliability",
+        "label": "Speed and reliability",
         "description": "Caching, rate limiting, retry, and resilience configuration",
         "order": 30,
-        "icon": "speed"
+        "icon": "speed",
+        "page": "MangaDex",
+        "pageOrder": 30,
+        "group": "Plugin settings",
+        "groupOrder": 50
       }
     ],
-    "settingsContractVersion": "1.0.0"
+    "settingsContractVersion": "1.1.0"
   },
   "schema": {
     "api.authUrl": {
@@ -46,7 +58,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 200
+      "order": 200,
+      "label": "Sign-in address"
     },
     "api.baseUrl": {
       "type": "string",
@@ -59,7 +72,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 210
+      "order": 210,
+      "label": "Site address"
     },
     "api.endpoints.token.template": {
       "type": "string",
@@ -69,7 +83,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 220
+      "order": 220,
+      "label": "Address: Sign in"
     },
     "api.endpoints.token.throttle": {
       "type": "number",
@@ -83,7 +98,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 710
+      "order": 710,
+      "label": "Wait between calls: Sign in"
     },
     "api.endpoints.refreshToken.template": {
       "type": "string",
@@ -93,7 +109,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 230
+      "order": 230,
+      "label": "Address: Renew a sign-in"
     },
     "api.endpoints.refreshToken.throttle": {
       "type": "number",
@@ -103,7 +120,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 720
+      "order": 720,
+      "label": "Wait between calls: Renew a sign-in"
     },
     "api.endpoints.manga.template": {
       "type": "string",
@@ -113,7 +131,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 240
+      "order": 240,
+      "label": "Address: Series details"
     },
     "api.endpoints.manga.throttle": {
       "type": "number",
@@ -123,7 +142,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 730
+      "order": 730,
+      "label": "Wait between calls: Series details"
     },
     "api.endpoints.cover.template": {
       "type": "string",
@@ -133,7 +153,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 250
+      "order": 250,
+      "label": "Address: Covers"
     },
     "api.endpoints.cover.throttle": {
       "type": "number",
@@ -143,7 +164,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 740
+      "order": 740,
+      "label": "Wait between calls: Covers"
     },
     "api.endpoints.follow.template": {
       "type": "string",
@@ -153,7 +175,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 260
+      "order": 260,
+      "label": "Address: Follow a series"
     },
     "api.endpoints.follow.throttle": {
       "type": "number",
@@ -163,7 +186,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 750
+      "order": 750,
+      "label": "Wait between calls: Follow a series"
     },
     "api.endpoints.status.template": {
       "type": "string",
@@ -173,7 +197,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 270
+      "order": 270,
+      "label": "Address: Reading status"
     },
     "api.endpoints.status.throttle": {
       "type": "number",
@@ -183,7 +208,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 760
+      "order": 760,
+      "label": "Wait between calls: Reading status"
     },
     "api.endpoints.statusList.template": {
       "type": "string",
@@ -193,7 +219,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 272
+      "order": 272,
+      "label": "Address: Your reading statuses"
     },
     "api.endpoints.rating.template": {
       "type": "string",
@@ -203,7 +230,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 274
+      "order": 274,
+      "label": "Address: Rating"
     },
     "api.endpoints.ratingList.template": {
       "type": "string",
@@ -213,7 +241,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 276
+      "order": 276,
+      "label": "Address: Your ratings"
     },
     "api.endpoints.feed.template": {
       "type": "string",
@@ -223,7 +252,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 278
+      "order": 278,
+      "label": "Address: Chapter list"
     },
     "api.endpoints.feed.throttle": {
       "type": "number",
@@ -233,7 +263,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 880
+      "order": 880,
+      "label": "Wait between calls: Chapter list"
     },
     "api.endpoints.atHomeServer.template": {
       "type": "string",
@@ -243,7 +274,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 280
+      "order": 280,
+      "label": "Address: Chapter pages server"
     },
     "api.endpoints.atHomeServer.throttle": {
       "type": "number",
@@ -253,7 +285,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 890
+      "order": 890,
+      "label": "Wait between calls: Chapter pages server"
     },
     "api.endpoints.statistics.template": {
       "type": "string",
@@ -263,7 +296,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "network",
-      "order": 282
+      "order": 282,
+      "label": "Address: Series statistics"
     },
     "api.endpoints.statistics.throttle": {
       "type": "number",
@@ -273,7 +307,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 900
+      "order": 900,
+      "label": "Wait between calls: Series statistics"
     },
     "ui.label": {
       "type": "string",
@@ -283,7 +318,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "general",
-      "order": 10
+      "order": 10,
+      "label": "Name shown"
     },
     "ui.icon": {
       "type": "string",
@@ -293,7 +329,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "general",
-      "order": 20
+      "order": 20,
+      "label": "Icon"
     },
     "connection.timeout.connect": {
       "type": "number",
@@ -307,7 +344,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "network",
-      "order": 10
+      "order": 10,
+      "label": "Time to connect"
     },
     "connection.timeout.request": {
       "type": "number",
@@ -321,7 +359,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "network",
-      "order": 20
+      "order": 20,
+      "label": "Time for a request"
     },
     "connection.timeout.search": {
       "type": "number",
@@ -335,7 +374,9 @@
       "readOnly": false,
       "isBasic": false,
       "category": "network",
-      "order": 30
+      "order": 30,
+      "label": "Time for a search",
+      "helpText": "Longer, since a search can take a while."
     },
     "connection.pool.maxSockets": {
       "type": "number",
@@ -349,7 +390,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "network",
-      "order": 50
+      "order": 50,
+      "label": "Connections at once"
     },
     "connection.pool.maxFreeSockets": {
       "type": "number",
@@ -363,7 +405,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "network",
-      "order": 60
+      "order": 60,
+      "label": "Idle connections kept"
     },
     "connection.pool.keepAlive": {
       "type": "boolean",
@@ -373,7 +416,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "network",
-      "order": 40
+      "order": 40,
+      "label": "Keep connections open between requests"
     },
     "retry.enabled": {
       "type": "boolean",
@@ -383,7 +427,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 300
+      "order": 300,
+      "label": "Try again after a passing failure"
     },
     "retry.maxAttempts": {
       "type": "number",
@@ -397,7 +442,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 310
+      "order": 310,
+      "label": "Tries, at most"
     },
     "retry.backoff.type": {
       "type": "string",
@@ -405,16 +451,13 @@
       "default": "exponential",
       "description": "Backoff strategy (exponential, linear, fixed)",
       "validation": {
-        "enum": [
-          "exponential",
-          "linear",
-          "fixed"
-        ]
+        "enum": ["exponential", "linear", "fixed"]
       },
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 320
+      "order": 320,
+      "label": "Wait between tries"
     },
     "retry.backoff.initialDelay": {
       "type": "number",
@@ -428,7 +471,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 330
+      "order": 330,
+      "label": "First wait"
     },
     "retry.backoff.maxDelay": {
       "type": "number",
@@ -442,7 +486,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 350
+      "order": 350,
+      "label": "Longest wait"
     },
     "retry.backoff.multiplier": {
       "type": "number",
@@ -456,7 +501,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 340
+      "order": 340,
+      "label": "Each wait grows by"
     },
     "cache.ttl.seriesMetadata": {
       "type": "number",
@@ -466,7 +512,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 770
+      "order": 770,
+      "label": "Keep series details for"
     },
     "cache.ttl.searchResults": {
       "type": "number",
@@ -476,7 +523,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 780
+      "order": 780,
+      "label": "Keep search results for"
     },
     "cache.ttl.coverUrls": {
       "type": "number",
@@ -486,7 +534,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 790
+      "order": 790,
+      "label": "Keep covers for"
     },
     "cache.ttl.accessToken": {
       "type": "number",
@@ -496,7 +545,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 800
+      "order": 800,
+      "label": "A sign-in lasts"
     },
     "cache.ttl.refreshToken": {
       "type": "number",
@@ -506,7 +556,8 @@
       "readOnly": true,
       "isBasic": false,
       "category": "performance",
-      "order": 810
+      "order": 810,
+      "label": "A renewal of the sign-in lasts"
     },
     "cache.ttl.default": {
       "type": "number",
@@ -516,7 +567,9 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 30
+      "order": 30,
+      "label": "Keep other answers for",
+      "helpText": "Answers that have no lifetime of their own."
     },
     "search.fuzzyThreshold": {
       "type": "number",
@@ -530,7 +583,9 @@
       "readOnly": false,
       "isBasic": true,
       "category": "performance",
-      "order": 520
+      "order": 520,
+      "label": "How close a title must be",
+      "helpText": "From 0.01 to 0.99. Higher finds fewer, closer matches."
     },
     "search.containmentScore": {
       "type": "number",
@@ -544,7 +599,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 530
+      "order": 530,
+      "label": "Score when one title contains the other"
     },
     "search.candidateLimit": {
       "type": "number",
@@ -558,7 +614,8 @@
       "readOnly": false,
       "isBasic": true,
       "category": "performance",
-      "order": 540
+      "order": 540,
+      "label": "Titles kept per search"
     },
     "search.exactMatchPolicy": {
       "type": "string",
@@ -566,15 +623,13 @@
       "default": "first",
       "description": "Stop on first exact title match (first) or evaluate all variants for best rank (highestScore)",
       "validation": {
-        "enum": [
-          "first",
-          "highestScore"
-        ]
+        "enum": ["first", "highestScore"]
       },
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 550
+      "order": 550,
+      "label": "On an exact title match"
     },
     "search.resultCap": {
       "type": "number",
@@ -588,7 +643,9 @@
       "readOnly": false,
       "isBasic": true,
       "category": "performance",
-      "order": 555
+      "order": 555,
+      "label": "Results when every match is asked for",
+      "helpText": "How many results MangaDex gives when Tracker Search asks for every match."
     },
     "rateLimit.global.enabled": {
       "type": "boolean",
@@ -598,7 +655,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 100
+      "order": 100,
+      "label": "Limit requests to the site"
     },
     "rateLimit.global.maxConcurrent": {
       "type": "number",
@@ -612,7 +670,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 110
+      "order": 110,
+      "label": "Requests at once"
     },
     "rateLimit.global.maxPerSecond": {
       "type": "number",
@@ -626,7 +685,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 120
+      "order": 120,
+      "label": "Requests per second"
     },
     "rateLimit.global.maxPerMinute": {
       "type": "number",
@@ -640,7 +700,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 130
+      "order": 130,
+      "label": "Requests per minute"
     },
     "rateLimit.global.queueSize": {
       "type": "number",
@@ -654,7 +715,9 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 140
+      "order": 140,
+      "label": "Requests waiting, at most",
+      "helpText": "More are refused until some finish."
     },
     "rateLimit.perEndpoint.enabled": {
       "type": "boolean",
@@ -664,7 +727,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 200
+      "order": 200,
+      "label": "Pause between calls to the same address"
     },
     "rateLimit.perEndpoint.defaultDelay": {
       "type": "number",
@@ -674,7 +738,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 210
+      "order": 210,
+      "label": "Pause length"
     },
     "resilience.circuitBreaker.enabled": {
       "type": "boolean",
@@ -684,7 +749,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 400
+      "order": 400,
+      "label": "Pause the site after repeated failures"
     },
     "resilience.circuitBreaker.failureThreshold": {
       "type": "number",
@@ -698,7 +764,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 410
+      "order": 410,
+      "label": "Failures before pausing"
     },
     "resilience.circuitBreaker.failureWindow": {
       "type": "number",
@@ -712,7 +779,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 420
+      "order": 420,
+      "label": "Counted over"
     },
     "resilience.circuitBreaker.openDuration": {
       "type": "number",
@@ -726,7 +794,8 @@
       "readOnly": false,
       "isBasic": false,
       "category": "performance",
-      "order": 430
+      "order": 430,
+      "label": "Pause for"
     }
   }
 }
