@@ -593,7 +593,7 @@
       "type": "number",
       "required": true,
       "default": 0.85,
-      "description": "Similarity score assigned when one title slug contains the other, before Jaccard calculation",
+      "description": "Similarity score given when one title holds the other, before their shared words are counted",
       "validation": {
         "min": 0.5,
         "max": 1
