@@ -69,6 +69,9 @@ Tokens are never written to the host cache: they live in the SDK's in-memory tok
 
 ### Search
 
+Titles are compared folded by Manga List's own `sanitizeForSearch`, which the app hands the plugin, and by nothing
+else: case, spacing and punctuation never tell two titles apart, and two titles equal by it are an exact match.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `search.fuzzyThreshold` | 0.6 | The least similarity a non-exact row needs to be a candidate |

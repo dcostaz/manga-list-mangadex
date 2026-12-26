@@ -92,27 +92,31 @@ function candidateTitles(manga) {
     return out;
 }
 
-/** @param {unknown} value @returns {string} */
-function slug(value) {
-    return typeof value === 'string'
-        ? value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
-        : '';
+/** The host's `sanitizeForSearch`: the one fold titles are compared by. @typedef {(text: string) => string} Fold */
+
+/**
+ * A title's words, each folded by the host's fold; a word the fold empties is dropped.
+ * @param {unknown} value @param {Fold} sanitize @returns {string[]}
+ */
+function foldedWords(value, sanitize) {
+    return typeof value === 'string' ? value.split(/\s+/).map((word) => sanitize(word)).filter(Boolean) : [];
 }
 
 /**
- * How well a row's titles match the wanted titles: an exact slug match is 1; one slug containing the other is the
- * containment score; else the words' overlap (Jaccard).
- * @param {string[]} wanted @param {string[]} titles @param {number} containmentScore
+ * How well a row's titles match the wanted titles, every title folded by the host's `sanitizeForSearch` and by nothing
+ * else, so case, spacing and punctuation never tell two titles apart: equal is 1; one containing the other is the
+ * containment score; else the overlap of their folded words (Jaccard).
+ * @param {string[]} wanted @param {string[]} titles @param {number} containmentScore @param {Fold} sanitize
  * @returns {{ exact: boolean, similarity: number }}
  */
-function similarity(wanted, titles, containmentScore) {
+function similarity(wanted, titles, containmentScore, sanitize) {
     let exact = false;
     let best = 0;
     for (const want of wanted) {
-        const a = slug(want);
+        const a = typeof want === 'string' ? sanitize(want) : '';
         if (!a) continue;
         for (const title of titles) {
-            const b = slug(title);
+            const b = typeof title === 'string' ? sanitize(title) : '';
             if (!b) continue;
             if (a === b) {
                 exact = true;
@@ -123,8 +127,8 @@ function similarity(wanted, titles, containmentScore) {
             if (a.includes(b) || b.includes(a)) {
                 s = containmentScore;
             } else {
-                const setA = new Set(a.split('-').filter(Boolean));
-                const setB = new Set(b.split('-').filter(Boolean));
+                const setA = new Set(foldedWords(want, sanitize));
+                const setB = new Set(foldedWords(title, sanitize));
                 const shared = [...setA].filter((w) => setB.has(w)).length;
                 const union = new Set([...setA, ...setB]).size;
                 s = union ? shared / union : 0;
@@ -143,16 +147,16 @@ function similarity(wanted, titles, containmentScore) {
 /**
  * Rank MangaDex search rows against the wanted titles: exact matches only when there is one, else the rows at or
  * above the fuzzy threshold; best first, MangaDex's own order breaking ties; at most `candidateLimit`.
- * @param {any[]} rows @param {string[]} wanted @param {SearchPolicy} policy @returns {RankedRow[]}
+ * @param {any[]} rows @param {string[]} wanted @param {SearchPolicy} policy @param {Fold} sanitize @returns {RankedRow[]}
  */
-function rankRows(rows, wanted, policy) {
+function rankRows(rows, wanted, policy, sanitize) {
     /** @type {RankedRow[]} */
     const exact = [];
     /** @type {RankedRow[]} */
     const fuzzy = [];
     (Array.isArray(rows) ? rows : []).forEach((row, index) => {
         if (!row || typeof row.id !== 'string') return;
-        const match = similarity(wanted, candidateTitles(row), policy.containmentScore);
+        const match = similarity(wanted, candidateTitles(row), policy.containmentScore, sanitize);
         if (match.exact) exact.push({ row, matchType: 'exact', similarity: 1, index });
         else if (match.similarity >= policy.fuzzyThreshold) fuzzy.push({ row, matchType: 'fuzzy', similarity: match.similarity, index });
     });
@@ -166,10 +170,11 @@ function rankRows(rows, wanted, policy) {
  * far — an exact match beats a fuzzy one, a higher similarity beats a lower one of the same kind. `done` says to stop
  * searching: an exact match under the `first` policy.
  * @param {RankedRow | null} best @param {any[]} rows @param {string[]} wanted @param {SearchPolicy} policy
+ * @param {Fold} sanitize
  * @returns {{ best: RankedRow | null, done: boolean }}
  */
-function pickMatch(best, rows, wanted, policy) {
-    const top = rankRows(rows, wanted, policy)[0];
+function pickMatch(best, rows, wanted, policy, sanitize) {
+    const top = rankRows(rows, wanted, policy, sanitize)[0];
     if (!top) return { best, done: false };
     const better = !best || (top.matchType === 'exact' && best.matchType !== 'exact')
         || (top.matchType === best.matchType && top.similarity > best.similarity);
@@ -520,7 +525,7 @@ function candidate(row, score, found) {
  */
 function everyRow(found) {
     return found.rows.slice(0, found.cap).map((row) => {
-        const match = similarity([found.query], candidateTitles(row), found.policy.containmentScore);
+        const match = similarity([found.query], candidateTitles(row), found.policy.containmentScore, found.sanitize);
         return { row, score: match.exact ? 1 : match.similarity };
     });
 }
@@ -587,7 +592,7 @@ module.exports = {
     search(found) {
         const chosen = found.allHits
             ? everyRow(found)
-            : rankRows(found.rows, [found.query], found.policy).map(({ row, similarity: score }) => ({ row, score }));
+            : rankRows(found.rows, [found.query], found.policy, found.sanitize).map(({ row, similarity: score }) => ({ row, score }));
         return chosen.map(({ row, score }) => candidate(row, score, found));
     },
 

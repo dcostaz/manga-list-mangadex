@@ -19,11 +19,13 @@ const mapping = require(path.join(tracker.dir, `mapping-${tracker.id}.cjs`));
 
 /** @type {import('../../src/runtime/apiwrappers/reg-mangadex/mapping-mangadex.cjs').SearchPolicy} */
 const POLICY = { fuzzyThreshold: 0.6, containmentScore: 0.85, candidateLimit: 5, exactMatchPolicy: 'first' };
+/** The host's `sanitizeForSearch`, as far as these titles need it: marks, case, spacing and punctuation dropped. @param {string} text */
+const FOLD = (text) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /** @param {string} id @param {string} title @param {Array<Record<string, string>>} [altTitles] */
 const row = (id, title, altTitles = []) => ({ id, type: 'manga', attributes: { title: { en: title }, altTitles } });
 
 test('search: candidates carry pluginEntryId, a 0–1 confidence, the canonical URL and the cover thumbnail', () => {
-    const out = mapping.search({ query: 'Series 5', rows: [manga(5)], cached: false, fetchedAt: null, policy: POLICY });
+    const out = mapping.search({ query: 'Series 5', rows: [manga(5)], cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD });
     assert.deepEqual(validateResult('search', out), []);
     assert.equal(out[0].pluginEntryId, mangaId(5));
     assert.equal(out[0].title, 'Series 5');
@@ -35,32 +37,35 @@ test('search: candidates carry pluginEntryId, a 0–1 confidence, the canonical 
 
 test('search: an exact match (title or alternate) shuts out the fuzzy rows; ties keep MangaDex\'s order', () => {
     const rows = [row('fuzzy', 'Solo Leveling Side Story'), row('alias', 'Na Honjaman Level Up', [{ en: 'Solo Leveling' }]), row('exact', 'Solo Leveling')];
-    const out = mapping.search({ query: 'Solo Leveling', rows, cached: false, fetchedAt: null, policy: POLICY });
+    const out = mapping.search({ query: 'Solo Leveling', rows, cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD });
     assert.deepEqual(out.map((/** @type {any} */ c) => [c.pluginEntryId, c.confidence]), [['alias', 1], ['exact', 1]]);
 });
 
 test('search: without an exact match, rows at or above the fuzzy threshold, best first; containment scores the setting', () => {
     const rows = [row('weak', 'Weak Hero Primary'), row('contains', 'Weak Primary Chronicles'), row('poor', 'Unrelated')];
-    const out = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY });
+    const out = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD });
     assert.deepEqual(out.map((/** @type {any} */ c) => [c.pluginEntryId, c.confidence]), [['contains', 0.85], ['weak', 0.67]]);
-    assert.deepEqual(mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: { ...POLICY, fuzzyThreshold: 0.9 } }), []);
+    assert.deepEqual(mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: { ...POLICY, fuzzyThreshold: 0.9 }, sanitize: FOLD }), []);
 });
 
 test('search: the candidate limit bounds the answer; a cached answer says so, with its fetch time when it has one', () => {
     const rows = Array.from({ length: 8 }, (_, i) => row(`r${i}`, 'Same Title'));
-    assert.equal(mapping.search({ query: 'Same Title', rows, cached: false, fetchedAt: null, policy: { ...POLICY, candidateLimit: 3 } }).length, 3);
-    const withTime = mapping.search({ query: 'Series 1', rows: [manga(1)], cached: true, fetchedAt: '2026-01-01T00:00:00Z', policy: POLICY });
+    assert.equal(mapping.search({ query: 'Same Title', rows, cached: false, fetchedAt: null, policy: { ...POLICY, candidateLimit: 3 }, sanitize: FOLD }).length, 3);
+    const withTime = mapping.search({ query: 'Series 1', rows: [manga(1)], cached: true, fetchedAt: '2026-01-01T00:00:00Z', policy: POLICY, sanitize: FOLD });
     assert.equal(withTime[0].cached, true);
     assert.equal(withTime[0].fetchedAt, '2026-01-01T00:00:00Z');
-    const noTime = mapping.search({ query: 'Series 1', rows: [manga(1)], cached: true, fetchedAt: null, policy: POLICY });
+    const noTime = mapping.search({ query: 'Series 1', rows: [manga(1)], cached: true, fetchedAt: null, policy: POLICY, sanitize: FOLD });
     assert.equal(noTime[0].cached, true);
     assert.equal(noTime[0].fetchedAt, undefined);
 });
 
-test('similarity: slugs compare punctuation- and case-blind; containment and word overlap are partial', () => {
-    assert.deepEqual(mapping._similarity(['One-Punch Man!'], ['one punch man'], 0.85), { exact: true, similarity: 1 });
-    assert.deepEqual(mapping._similarity(['Berserk'], ['Berserk of Gluttony'], 0.85), { exact: false, similarity: 0.85 });
-    assert.equal(mapping._similarity(['a b c'], ['a b d'], 0.85).similarity, 0.5);
+test('similarity: titles compare by the host\'s fold, blind to case, spacing and punctuation; containment and word overlap are partial', () => {
+    assert.deepEqual(mapping._similarity(['One-Punch Man!'], ['one punch man'], 0.85, FOLD), { exact: true, similarity: 1 });
+    assert.deepEqual(mapping._similarity(['Re:Zero'], ['RE ZERO'], 0.85, FOLD), { exact: true, similarity: 1 }, 'spacing apart');
+    assert.deepEqual(mapping._similarity(['나 혼자만 레벨업'], ['나혼자만 레벨업'], 0.85, FOLD), { exact: true, similarity: 1 }, 'a title in another script is compared too');
+    assert.deepEqual(mapping._similarity(['Berserk'], ['Berserk of Gluttony'], 0.85, FOLD), { exact: false, similarity: 0.85 });
+    assert.equal(mapping._similarity(['a b c'], ['a b d'], 0.85, FOLD).similarity, 0.5);
+    assert.equal(mapping._similarity(['Weak, Primary'], ['WEAK hero primary!'], 0.85, FOLD).similarity, 2 / 3, 'each word folded the same way');
 });
 
 test('lookup and enrich: the contribution — roles from the relationships, genres apart from tags, the format as type, the cover thumbnail', () => {
@@ -107,12 +112,12 @@ test('seriesStatus: MangaDex\'s cancelled is cancelled (A34), in the contributio
     assert.equal(cancelled.attributes.status, 'cancelled');
     assert.equal(mapping.lookup({ manga: cancelled, statistics: null }).seriesStatus, 'cancelled');
     assert.equal(mapping.enrich({ value: cancelled, cached: false, fetchedAt: null }).contribution.seriesStatus, 'cancelled');
-    const [candidate] = mapping.search({ query: 'Series 7', rows: [cancelled], cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 });
+    const [candidate] = mapping.search({ query: 'Series 7', rows: [cancelled], cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD, allHits: false, cap: 25 });
     assert.equal(candidate.detail.seriesStatus, 'cancelled');
 });
 
 test('search: each candidate carries the record its row holds, without its identity, and the display part the answer holds (A32)', () => {
-    const out = mapping.search({ query: 'Series 3', rows: [manga(3)], cached: true, fetchedAt: '2026-11-20T00:00:00.000Z', policy: POLICY, allHits: false, cap: 25 });
+    const out = mapping.search({ query: 'Series 3', rows: [manga(3)], cached: true, fetchedAt: '2026-11-20T00:00:00.000Z', policy: POLICY, sanitize: FOLD, allHits: false, cap: 25 });
     assert.deepEqual(validateResult('search', out), []);
     const detail = out[0].detail;
     for (const key of ['pluginEntryId', 'canonicalUrl', 'syncedAt', 'cached', 'fetchedAt', 'sourceLinks']) assert.equal(detail[key], undefined, `${key} is the candidate's`);
@@ -150,20 +155,20 @@ test('search: each candidate carries the record its row holds, without its ident
         translations: [{ language: 'en' }, { language: 'ja' }],
     }, 'no ratings or follows: they need the statistics read (Decision 20); bl, an id MangaDex does not document, has no link');
     assert.equal(detail.display.demographic, undefined, 'a manga with no demographic has none, never null');
-    assert.equal(mapping.search({ query: 'Series 4', rows: [manga(4)], cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 })[0].detail.display.demographic, 'seinen');
+    assert.equal(mapping.search({ query: 'Series 4', rows: [manga(4)], cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD, allHits: false, cap: 25 })[0].detail.display.demographic, 'seinen');
 });
 
 test('search: a thin row holds what it holds, nothing empty, no placeholder type or status (A32)', () => {
-    const out = mapping.search({ query: 'Thin', rows: [row('thin', 'Thin')], cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 });
+    const out = mapping.search({ query: 'Thin', rows: [row('thin', 'Thin')], cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD, allHits: false, cap: 25 });
     assert.deepEqual(validateResult('search', out), []);
     assert.deepEqual(out[0].detail, { displayTitle: 'Thin', display: { titles: [{ title: 'Thin', language: 'en', kind: 'main' }] } });
 });
 
 test('search with allHits (A35): every row MangaDex answered, in its order, none filtered out, at most the cap (A36)', () => {
     const rows = [row('poor', 'Something Else Entirely'), row('exact', 'Weak Primary'), row('fuzzy', 'Weak Hero Primary'), ...Array.from({ length: 30 }, (_, i) => row(`r${i}`, `Other ${i}`))];
-    const filtered = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, allHits: false, cap: 25 });
+    const filtered = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD, allHits: false, cap: 25 });
     assert.deepEqual(filtered.map((/** @type {any} */ c) => c.pluginEntryId), ['exact'], 'without allHits, the exact match alone, as always');
-    const every = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, allHits: true, cap: 25 });
+    const every = mapping.search({ query: 'Weak Primary', rows, cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD, allHits: true, cap: 25 });
     assert.deepEqual(validateResult('search', every), []);
     assert.equal(every.length, 25);
     assert.deepEqual(every.slice(0, 3).map((/** @type {any} */ c) => [c.pluginEntryId, c.confidence]), [['poor', 0], ['exact', 1], ['fuzzy', 0.67]]);
@@ -281,14 +286,14 @@ test('listPages: data[] in reading order, numbered from 0', () => {
 });
 
 test('pickMatch: an exact match beats a fuzzy one and stops the search under "first", not under "highestScore"', () => {
-    const fuzzy = mapping.pickMatch(null, [row('f', 'Weak Hero Primary')], ['Weak Primary'], POLICY);
+    const fuzzy = mapping.pickMatch(null, [row('f', 'Weak Hero Primary')], ['Weak Primary'], POLICY, FOLD);
     assert.equal(fuzzy.best.row.id, 'f');
     assert.equal(fuzzy.done, false);
-    const exact = mapping.pickMatch(fuzzy.best, [row('e', 'Weak Primary')], ['Weak Primary'], POLICY);
+    const exact = mapping.pickMatch(fuzzy.best, [row('e', 'Weak Primary')], ['Weak Primary'], POLICY, FOLD);
     assert.deepEqual([exact.best.row.id, exact.done], ['e', true]);
-    assert.equal(mapping.pickMatch(fuzzy.best, [row('e', 'Weak Primary')], ['Weak Primary'], { ...POLICY, exactMatchPolicy: 'highestScore' }).done, false);
-    assert.equal(mapping.pickMatch(exact.best, [row('g', 'Weak Primary Hero')], ['Weak Primary'], POLICY).best.row.id, 'e', 'a fuzzy row never displaces an exact one');
-    assert.deepEqual(mapping.pickMatch(null, [], ['x'], POLICY), { best: null, done: false });
+    assert.equal(mapping.pickMatch(fuzzy.best, [row('e', 'Weak Primary')], ['Weak Primary'], { ...POLICY, exactMatchPolicy: 'highestScore' }, FOLD).done, false);
+    assert.equal(mapping.pickMatch(exact.best, [row('g', 'Weak Primary Hero')], ['Weak Primary'], POLICY, FOLD).best.row.id, 'e', 'a fuzzy row never displaces an exact one');
+    assert.deepEqual(mapping.pickMatch(null, [], ['x'], POLICY, FOLD), { best: null, done: false });
 });
 
 test('listChapters: each chapter\'s number and pages where MangaDex states them, else neither (A39, 4.5.0)', () => {

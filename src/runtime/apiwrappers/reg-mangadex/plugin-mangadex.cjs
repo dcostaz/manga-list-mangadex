@@ -38,7 +38,7 @@ module.exports = defineTrackerPlugin({
                 let best = null;
                 for (const title of wanted) {
                     const found = await view.client.searchTitle(title);
-                    const pick = mapping.pickMatch(best, found.rows, wanted, found.policy);
+                    const pick = mapping.pickMatch(best, found.rows, wanted, found.policy, found.sanitize);
                     best = pick.best;
                     if (pick.done) break;
                 }

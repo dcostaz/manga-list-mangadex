@@ -52,9 +52,10 @@ const { PluginError, isPluginError, resultCapOf } = require('@manga-list/plugin-
 
 /**
  * What the client's `search` answers the mapping: the query, MangaDex's rows, whether they came from the cache, and
- * the search.* policy; `allHits` (A35) and its cap (A36) when Tracker Search asked for every hit.
+ * the search.* policy; `allHits` (A35) and its cap (A36) when Tracker Search asked for every hit; and `sanitize`, the
+ * host's `sanitizeForSearch`, the one fold the mapping compares titles by.
  * @typedef {{ fuzzyThreshold: number, containmentScore: number, candidateLimit: number, exactMatchPolicy: 'first' | 'highestScore' }} SearchPolicy
- * @typedef {{ query: string, rows: MangaDexManga[], cached: boolean, fetchedAt: string | null, policy: SearchPolicy, allHits: boolean, cap: number }} MangaDexSearchAnswer
+ * @typedef {{ query: string, rows: MangaDexManga[], cached: boolean, fetchedAt: string | null, policy: SearchPolicy, allHits: boolean, cap: number, sanitize: (text: string) => string }} MangaDexSearchAnswer
  */
 
 /**
@@ -429,9 +430,9 @@ function createClient({ settings, utils, addNormalizer }) {
                 const q = typeof query === 'string' ? query.trim() : '';
                 const allHits = !!options && options.allHits === true;
                 const cap = resultCapOf(settings);
-                if (!q) return { query: q, rows: [], cached: false, fetchedAt: null, policy, allHits, cap };
+                if (!q) return { query: q, rows: [], cached: false, fetchedAt: null, policy, allHits, cap, sanitize };
                 const found = await searchRows(q, !(options && options.refresh === true), allHits ? cap : null);
-                return { query: q, ...found, policy, allHits, cap };
+                return { query: q, ...found, policy, allHits, cap, sanitize };
             },
             /**
              * The manga (A33: the record in full) and, a second read, its statistics; a failed statistics read leaves
@@ -459,8 +460,8 @@ function createClient({ settings, utils, addNormalizer }) {
              */
             async searchTitle(title) {
                 const t = typeof title === 'string' ? title.trim() : '';
-                if (!t) return { rows: [], policy };
-                return { rows: (await searchRows(t, true, null)).rows, policy };
+                if (!t) return { rows: [], policy, sanitize };
+                return { rows: (await searchRows(t, true, null)).rows, policy, sanitize };
             },
             /** Every cover MangaDex holds for a known manga (raw Cover resources). @param {string} mangaId */
             covers: (mangaId) => covers(String(mangaId)),
