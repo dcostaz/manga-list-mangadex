@@ -100,6 +100,10 @@ by hand. With two packages of the plugin on disk, the host loads the one with th
 release moves the version: major and minor follow the manifest's `pluginContractVersion`, the patch counts the
 releases at that contract.
 
+What changed for the people who use the plugin is in [RELEASE-NOTES.md](RELEASE-NOTES.md): `## Unreleased` first, then
+one section per release. A change a user notices adds its line there with the change, in plain words: no code name,
+setting key or file path.
+
 Live checks, by hand, never in CI (`tests/integration/live.manual.cjs`, read-only):
 
 ```bash
