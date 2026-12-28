@@ -17,10 +17,10 @@ const tracker = locateTracker();
 const descriptor = require(path.join(tracker.dir, `plugin-${tracker.id}.cjs`));
 const values = JSON.parse(fs.readFileSync(path.join(tracker.dir, `${tracker.id}-api-settings.values.json`), 'utf8'));
 
-/** Settings for a fast run: throttles and backoff off. */
+/** Settings for a fast run: throttles, backoff and the requests-a-minute limit off. */
 const fastSettings = () => {
     /** @type {Record<string, unknown>} */
-    const s = { ...values.settings, 'retry.backoff.initialDelay': 1, 'retry.backoff.maxDelay': 2, 'retry.maxAttempts': 2, 'rateLimit.perEndpoint.defaultDelay': 0 };
+    const s = { ...values.settings, 'retry.backoff.initialDelay': 1, 'retry.backoff.maxDelay': 2, 'retry.maxAttempts': 2, 'rateLimit.perEndpoint.defaultDelay': 0, 'rateLimit.global.enabled': false };
     for (const key of Object.keys(s)) if (key.endsWith('.throttle')) s[key] = 0;
     return s;
 };

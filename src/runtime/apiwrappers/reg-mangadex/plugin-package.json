@@ -2,7 +2,7 @@
   "pluginName": "mangadex",
   "displayName": "MangaDex",
   "pluginType": "tracker",
-  "pluginContractVersion": "4.8.0",
+  "pluginContractVersion": "4.12.0",
   "hostApiVersion": "1.0.0",
   "iconPath": "images/mangadex-icon.svg",
   "capabilities": [
@@ -50,7 +50,7 @@
       "push": [{ "axis": "rating", "scale": "integer" }]
     }
   },
-  "watchOptions": { "wholeHolding": false },
+  "watchOptions": { "wholeHolding": false, "latestChapter": true },
   "searchOptions": { "requiresCredential": true },
   "retrieveOptions": { "requiresCredential": false },
   "credentialOptions": {

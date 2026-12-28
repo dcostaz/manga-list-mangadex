@@ -530,15 +530,31 @@ function everyRow(found) {
     });
 }
 
-/** The series' volatile state (A4): its publication status, final chapter and last change. @param {any} manga */
+/**
+ * A50 (4.12.0): the latest chapter, the highest number among the feed's rows; null where none has a number. A chapter
+ * MangaDex lists but hosts elsewhere is released there too, and counts.
+ * @param {unknown} rows
+ * @returns {number | null}
+ */
+function latestChapterOf(rows) {
+    const numbers = (Array.isArray(rows) ? rows : [])
+        .map((row) => (row && row.attributes && typeof row.attributes === 'object' ? chapterNumberOf(row.attributes) : undefined))
+        .filter((n) => n !== undefined);
+    return numbers.length ? Math.max(.../** @type {number[]} */ (numbers)) : null;
+}
+
+/**
+ * The series' volatile state (A4): its publication status and last change. No latest chapter: the manga itself says
+ * only a finished series' final chapter, and this read makes no request per manga for it (A50).
+ * @param {any} manga
+ */
 function cardSummary(manga) {
     const a = attrs(manga);
     const status = typeof a.status === 'string' && a.status ? a.status : null;
-    const lastChapter = Number(a.lastChapter);
     return {
         label: status ? status.charAt(0).toUpperCase() + status.slice(1) : null,
         status,
-        latestChapter: text(a.lastChapter) && Number.isFinite(lastChapter) ? lastChapter : null,
+        latestChapter: null,
         lastUpdated: typeof a.updatedAt === 'string' && a.updatedAt ? a.updatedAt : null,
     };
 }
@@ -695,9 +711,10 @@ module.exports = {
     /** MangaDex has one list per account: no list id. @param {{ status: string | null }} out */
     subscribe: (out) => ({ listId: null, status: out && typeof out.status === 'string' ? out.status : null }),
 
-    /** @param {any} manga @param {string} id */
-    queryLive(manga, id) {
+    /** @param {{ manga: any, latest: any[] }} read @param {string} id */
+    queryLive({ manga, latest }, id) {
         const a = attrs(manga);
+        const latestChapter = latestChapterOf(latest);
         const status = typeof a.status === 'string' && a.status ? a.status : null;
         return {
             status: 'ok',
@@ -714,11 +731,13 @@ module.exports = {
                             { label: 'Series status', value: status || '—' },
                             { label: 'Type', value: /** @type {string} */ (contribution(manga).seriesType) },
                             { label: 'Year', value: typeof a.year === 'number' ? a.year : '—' },
+                            { label: 'Latest chapter', value: latestChapter ?? '—' },
                             { label: 'Alt titles', value: altTitles(manga).length },
                         ],
                     },
                     { type: 'link-list', label: 'Links', links: [{ label: 'MangaDex', url: canonicalUrl(id) }] },
                 ],
+                latestChapter,
             },
         };
     },

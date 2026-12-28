@@ -53,8 +53,8 @@ method the SDK's facade now generates, its source call in the client and its tra
 | `downloadPage` | contract | Client: the at-home server re-resolved, then `{baseUrl}/data/{hash}/{pageKey}`; empty bytes are a `source_error`. |
 | `getSeriesUrl` | to mapping | A10: `canonicalUrl` on candidates, detail and reading-list entries (`https://mangadex.org/title/<id>`). Host caller `trackersearchdelegate.cjs:644-646` stops needing it in Phase 5a. |
 | `findMatches` | deleted | A8: the link path is `search.query` → the Reference → `enrich`; `search` carries the candidate shape. Host callers `apipluginhandler.cjs:325-326`, `:879` go in Phase 5a. |
-| `queryLive` | contract | Client: the manga, never from the cache (404 → the SDK's `not_found` arm); mapping: the `ok` arm without `linkState` (A4). |
-| `summarizeEntries` | contract | Decision 3 / A4: the series' volatile state (status, final chapter, last change) for each named id, from one batched `GET /manga?ids[]=` per hundred ids (an explicit binding in `plugin-mangadex.cjs`); an id MangaDex does not return is `not_found` (was `linkState: 'error'`), never the user's list. |
+| `queryLive` | contract | Client: the manga, never from the cache (404 → the SDK's `not_found` arm), and from 4.12.0 (A50) the top of its chapter feed for its latest chapter; mapping: the `ok` arm without `linkState` (A4). |
+| `summarizeEntries` | contract | Decision 3 / A4: the series' volatile state (status, last change) for each named id, from one batched `GET /manga?ids[]=` per hundred ids (an explicit binding in `plugin-mangadex.cjs`); an id MangaDex does not return is `not_found` (was `linkState: 'error'`), never the user's list. |
 | `buildLinkContribution` | deleted | A8: `enrich` carries the contribution, `lookup` the full detail. Host callers `apipluginhandler.cjs:2203-2210`, `plugincapabilitydelegate.cjs:83-94` go in Phase 5a. |
 | `syncEnrichment` | deleted | No host caller (analysis F13); `enrich` is the contract's. |
 | `enrich` | contract | Client `enrich` per entry (the manga read), mapping `enrich` (`{ contribution }`); the SDK does the per-entry array. |

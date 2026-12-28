@@ -103,6 +103,10 @@ const ALL_CONTENT_RATINGS = ['safe', 'suggestive', 'erotica', 'pornographic'];
 const IDS_PER_CALL = 100;
 /** MangaDex's documented maximum `limit` for a manga's chapter feed. */
 const FEED_PAGE = 500;
+/** The language a chapter list answers in when asked for none, and the latest chapter's. */
+const DEFAULT_LANGUAGE = 'en';
+/** The feed rows read for a latest chapter: several uploads of one chapter, or one whose number isn't a number. */
+const LATEST_ROWS = 10;
 /** An access token is retired this long before MangaDex's expiry, so none expires in flight. */
 const TOKEN_EXPIRY_SKEW_MS = 60 * 1000;
 
@@ -566,18 +570,34 @@ function createClient({ settings, utils, addNormalizer }) {
                 }
                 return {};
             },
-            /** Always from MangaDex, never the cache: it is the entry's current state. @param {string} id */
-            queryLive: (id) => manga(id, { useCache: false }),
+            /**
+             * Always from MangaDex, never the cache: it is the entry's current state. The manga itself says only a
+             * finished series' final chapter, so its latest chapter (A50) is read from its chapter feed, highest
+             * first, in the language the chapter list answers when asked for none. MangaDex puts a chapter without a
+             * number last, so one short page is enough. A feed that can't be read fails the live read.
+             * @param {string} id
+             */
+            async queryLive(id) {
+                const detail = await manga(id, { useCache: false });
+                const body = (await http.get(endpoint(settings, 'feed', { id }), {
+                    params: {
+                        'translatedLanguage[]': [DEFAULT_LANGUAGE], 'contentRating[]': ALL_CONTENT_RATINGS, limit: LATEST_ROWS, offset: 0,
+                        'order[chapter]': 'desc', includeFutureUpdates: '0',
+                    },
+                    endpoint: 'feed',
+                })).data;
+                return { manga: detail, latest: collection(body, `the chapter feed of manga ${id}`) };
+            },
             /** A host-named set in one call per hundred ids (the explicit binding in plugin-mangadex.cjs). @param {string[]} ids */
             summarizeEntries: (ids) => mangaByIds(ids.map(String)),
             /**
-             * The whole feed for one language (default `en`), every page; the manga's languages from its (public)
+             * The whole feed for one language (`DEFAULT_LANGUAGE` when asked for none), every page; the manga's languages from its (public)
              * detail, a failure there leaving them empty rather than failing the list.
              * @param {string} id @param {{ language?: string }} [options]
              */
             async listChapters(id, options = {}) {
                 if (!id) throw new PluginError('not_found', 'MangaDex: a manga id is required');
-                const language = options && typeof options.language === 'string' && options.language ? options.language : 'en';
+                const language = options && typeof options.language === 'string' && options.language ? options.language : DEFAULT_LANGUAGE;
                 /** @type {any[]} */
                 const rows = [];
                 for (let offset = 0, total = Infinity; offset < total; offset += FEED_PAGE) {

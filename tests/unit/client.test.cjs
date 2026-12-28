@@ -530,13 +530,29 @@ test('queryLive: always asks MangaDex (never the cache); a manga not found is th
     assert.equal(live.status, 'ok');
     assert.equal(callsTo(axios.calls, `${BASE}/manga/${ID1}`).length, before + 1);
     assert.deepEqual(await instance.queryLive(MISSING, system()), { status: 'not_found' });
+    assert.equal(callsTo(axios.calls, `${BASE}/manga/${MISSING}/feed`).length, 0, 'no chapters asked of a manga that is gone');
+});
+
+test('queryLive: the latest chapter takes one short request more, in the chapter list\'s own language; a feed that fails, fails the read (A50)', async () => {
+    const { instance, axios } = await plugin();
+    const live = await instance.queryLive(ID1, system());
+    assert.equal(live.data.latestChapter, 3, 'the chapter MangaDex lists and hosts elsewhere counts');
+    const feeds = callsTo(axios.calls, `${BASE}/manga/${ID1}/feed`);
+    assert.equal(feeds.length, 1);
+    assert.deepEqual(feeds[0].params['translatedLanguage[]'], ['en']);
+    assert.equal(feeds[0].params['order[chapter]'], 'desc');
+    assert.deepEqual(feeds[0].params['contentRating[]'], ['safe', 'suggestive', 'erotica', 'pornographic']);
+    assert.ok(feeds[0].params.limit <= 10);
+
+    const failing = await plugin((config) => (config.url === `${BASE}/manga/${ID1}/feed` ? { status: 500, data: {} } : undefined));
+    assert.equal((await failing.instance.queryLive(ID1, system())).status, 'error', 'never a null chapter for a request that failed');
 });
 
 test('summarizeEntries: one batched call for the whole set, answers in the host\'s order, an unknown id not_found, never the user\'s list (Decision 3)', async () => {
     const { instance, axios } = await plugin();
     const out = await instance.summarizeEntries([mangaId(3), MISSING, ID1], system());
     assert.deepEqual(out.map((/** @type {any} */ r) => [r.pluginEntryId, r.success]), [[mangaId(3), true], [MISSING, false], [ID1, true]]);
-    assert.deepEqual(out[0].summary, { label: 'Completed', status: 'completed', latestChapter: 43, lastUpdated: '2026-10-01T00:00:00+00:00' });
+    assert.deepEqual(out[0].summary, { label: 'Completed', status: 'completed', latestChapter: null, lastUpdated: '2026-10-01T00:00:00+00:00' });
     assert.equal(out[1].error.code, 'not_found');
     const batch = axios.calls.filter((c) => c.url === `${BASE}/manga` && c.params && c.params['ids[]']);
     assert.equal(batch.length, 1);

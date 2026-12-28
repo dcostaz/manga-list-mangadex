@@ -5,7 +5,7 @@
 [![download-runtime-zip](https://img.shields.io/badge/download-runtime_zip-0969da?logo=github)](https://github.com/dcostaz/manga-list-mangadex/releases/download/runtime-latest/manga-list-mangadex-runtime.zip)
 
 The [Manga List](https://dozlab.net/) tracker plugin for [MangaDex](https://mangadex.org), a manga reading site with a public API, a
-per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.5.0**
+per-account followed list with reading statuses and ratings, and chapters it hosts itself. Contract **4.12.0**
 (`docs/plugins/host-capability-contract.md` in the host repo), built on `@manga-list/plugin-sdk` in the template's
 shape (`Plan-2026Q4-tracker-plugin-standardization.md`, Phase 4; the sync refactor's amendments A27–A30,
 `Plan-2026Q4-sync-refactor.md`). 4.4.0 (§2.4.1, A32–A38; `Plan-2026Q4-interface-refactor-tracker-search.md`, Phase 2)
@@ -78,8 +78,9 @@ From MangaDex's API documentation and the 3.x wrapper's live-confirmed behaviour
   server, valid 15 minutes for its chapter, resolved on every call; full quality `data[]`) are public:
   `retrieveOptions.requiresCredential: false`, so Retrieving calls them anonymously. Chapters hosted elsewhere
   (`externalUrl`) are left out.
-- **Watching**: `queryLive` and `summarizeEntries` report the manga's own state (publication status, final chapter,
-  last change), never the user's list; a manga MangaDex does not return is `not_found`. The system's list
+- **Watching**: `queryLive` and `summarizeEntries` report the manga's own state (publication status, last change),
+  never the user's list; `queryLive` also its latest chapter (`watchOptions.latestChapter`, A50): the highest number in
+  its English chapters, one request to the feed, those hosted elsewhere counted; a manga MangaDex does not return is `not_found`. The system's list
   (`watch.list`) is the system account's reading list, not MangaDex's catalogue: `watchOptions.wholeHolding: false`
   (A28), so a manga missing from it is never taken as missing from MangaDex.
 
@@ -114,4 +115,4 @@ ENABLE_REAL_RETRIEVE_TEST=1 [MDX_TEST_MANGA_ID=<uuid>] npm run test:integration
 ```
 
 `@manga-list/plugin-sdk` is a devDependency pinned to the contract's tag
-(`git+https://github.com/dozlab-net/manga-list-plugin-sdk.git#v4.6.0`).
+(`git+https://github.com/dozlab-net/manga-list-plugin-sdk.git#v4.12.0`).
