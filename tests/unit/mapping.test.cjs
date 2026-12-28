@@ -208,7 +208,7 @@ test('getReadingList: altTitles from the manga\'s attributes, the primary left o
     const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
-    assert.equal(tracker.manifest.pluginContractVersion, '4.8.0', 'validated as a 4.8.0 package: altTitles required (from 4.3.0)');
+    assert.equal(tracker.manifest.pluginContractVersion, '4.12.0', 'validated as a 4.12.0 package: altTitles required (from 4.3.0)');
     const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
     assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation from 4.3.0');
 });
@@ -236,18 +236,29 @@ test('pushProgress and subscribe: what landed, in MangaDex\'s terms', () => {
 });
 
 test('queryLive: an ok arm with an overview and a link, no link state', () => {
-    const out = mapping.queryLive(manga(1), mangaId(1));
-    assert.deepEqual(validateResult('queryLive', out), []);
+    const out = mapping.queryLive({ manga: manga(1), latest: [] }, mangaId(1));
+    assert.deepEqual(validateResult('queryLive', out, { manifest: tracker.manifest }), []);
     assert.equal(out.data.statusLabel, 'ongoing');
-    assert.deepEqual(out.data.sections[0].fields.map((/** @type {any} */ f) => f.label), ['Series status', 'Type', 'Year', 'Alt titles']);
+    assert.deepEqual(out.data.sections[0].fields.map((/** @type {any} */ f) => f.label), ['Series status', 'Type', 'Year', 'Latest chapter', 'Alt titles']);
     assert.equal(out.data.sections[1].links[0].url, `https://mangadex.org/title/${mangaId(1)}`);
+});
+
+test('queryLive: the latest chapter is the highest number the feed answers, never a finished series\' final chapter (A50)', () => {
+    const feedRow = (/** @type {string | null} */ chapter, /** @type {string | null} */ externalUrl = null) => ({ id: `c-${chapter}`, attributes: { chapter, externalUrl } });
+    const latest = (/** @type {any[]} */ rows) => mapping.queryLive({ manga: manga(3), latest: rows }, mangaId(3)).data.latestChapter;
+    assert.equal(manga(3).attributes.lastChapter, '43');
+    assert.equal(latest([feedRow('12.5'), feedRow('12'), feedRow(null)]), 12.5);
+    assert.equal(latest([feedRow('1202', 'https://example.org/viewer/1')]), 1202, 'listed at MangaDex, hosted elsewhere');
+    assert.equal(latest([feedRow('S2'), feedRow('9')]), 9);
+    assert.equal(latest([feedRow(null)]), null);
+    assert.equal(latest([]), null);
 });
 
 test('summarizeEntries: the series\' volatile state per id in the host\'s order; an id the batch lacks is not_found, never a link state', () => {
     const out = mapping.summarizeEntries([manga(1), manga(3)], [mangaId(3), 'gone', mangaId(1)]);
     assert.deepEqual(validateResult('summarizeEntries', out, { inputIds: [mangaId(3), 'gone', mangaId(1)] }), []);
-    assert.deepEqual(out[0].summary, { label: 'Completed', status: 'completed', latestChapter: 43, lastUpdated: '2026-10-01T00:00:00+00:00' });
-    assert.deepEqual(out[2].summary, { label: 'Ongoing', status: 'ongoing', latestChapter: null, lastUpdated: '2026-10-01T00:00:00+00:00' }, 'an empty lastChapter is null, never 0');
+    assert.deepEqual(out[0].summary, { label: 'Completed', status: 'completed', latestChapter: null, lastUpdated: '2026-10-01T00:00:00+00:00' }, 'the final chapter is not the latest released (A50)');
+    assert.deepEqual(out[2].summary, { label: 'Ongoing', status: 'ongoing', latestChapter: null, lastUpdated: '2026-10-01T00:00:00+00:00' });
     assert.equal(out[1].success, false);
     assert.equal(out[1].error.code, 'not_found');
 });

@@ -207,6 +207,8 @@ function createSource({ mutable = false } = {}) {
             if (!known(feed[1])) return notFound();
             const languages = asList(params['translatedLanguage[]']);
             const rows = chapters(numberOf(feed[1])).filter((c) => !languages.length || languages.includes(c.attributes.translatedLanguage));
+            // `order[chapter]=desc` answers the highest first, a chapter without a number last either way
+            if (params['order[chapter]'] === 'desc') rows.sort((a, b) => Number(b.attributes.chapter ?? -1) - Number(a.attributes.chapter ?? -1));
             const limit = Number(params.limit) || 100;
             const offset = Number(params.offset) || 0;
             return { status: 200, data: { result: 'ok', response: 'collection', data: rows.slice(offset, offset + limit), limit, offset, total: rows.length } };
