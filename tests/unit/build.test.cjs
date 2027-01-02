@@ -31,7 +31,7 @@ test('the package holds the three layers, the manifest twice, the merged setting
         assert.deepEqual(root, beside);
         assert.equal(root.packageVersion, pkg.version, "the manifest carries the package's own version (A40)");
         assert.equal(root.entrypoints.pluginModule, `${reg}/plugin-${id}.cjs`);
-        assert.equal(root.pluginContractVersion, '4.12.0');
+        assert.equal(root.pluginContractVersion, '4.14.0');
         const settings = JSON.parse(await zip.file(`${reg}/${id}-api-settings.json`).async('string'));
         assert.deepEqual(Object.keys(settings).sort(), ['metadata', 'schema', 'settings']);
         assert.equal(settings.metadata.componentName, 'MangaDexAPI', 'unchanged, so saved overrides still apply');
@@ -50,7 +50,9 @@ test('the package holds the three layers, the manifest twice, the merged setting
 test('the manifest\'s credential fields keep the 3.x keys, so stored credentials keep working (A12)', () => {
     const { manifest } = locateTracker();
     assert.deepEqual(manifest.credentialOptions.fields.map((/** @type {any} */ f) => f.key), ['username', 'password', 'client_id', 'client_secret']);
-    assert.deepEqual(manifest.searchOptions, { requiresCredential: true }, 'MangaDex search is authenticated (owner ruling 2026-07-17)');
+    assert.equal(manifest.searchOptions.requiresCredential, true, 'MangaDex search is authenticated (owner ruling 2026-07-17)');
+    assert.deepEqual(manifest.searchOptions.namesEntriesOf, ['mangaupdates'], 'its records name MangaUpdates entries (A56)');
+    assert.equal('findsEntriesOf' in manifest.searchOptions, false, 'MangaDex has no lookup by another site\'s identifier (A57)');
     assert.deepEqual(manifest.retrieveOptions, { requiresCredential: false });
 });
 

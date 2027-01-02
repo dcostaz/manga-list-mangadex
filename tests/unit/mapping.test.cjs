@@ -68,7 +68,7 @@ test('similarity: titles compare by the host\'s fold, blind to case, spacing and
     assert.equal(mapping._similarity(['Weak, Primary'], ['WEAK hero primary!'], 0.85, FOLD).similarity, 2 / 3, 'each word folded the same way');
 });
 
-test('lookup and enrich: the contribution — roles from the relationships, genres apart from tags, the format as type, the cover thumbnail', () => {
+test('lookup and enrich: the contribution — roles from the relationships, genres apart from tags, the format among the tags, the cover thumbnail', () => {
     const detail = mapping.lookup({ manga: manga(3), statistics: null });
     assert.deepEqual(validateResult('lookup', detail), []);
     assert.equal(detail.canonicalUrl, `https://mangadex.org/title/${mangaId(3)}`);
@@ -78,7 +78,7 @@ test('lookup and enrich: the contribution — roles from the relationships, genr
     assert.deepEqual(detail.artists, [{ name: 'Artist 3', type: 'Artist' }]);
     assert.deepEqual(detail.genres, ['Action']);
     assert.deepEqual(detail.tags, ['School Life', 'Long Strip']);
-    assert.equal(detail.seriesType, 'Long Strip');
+    assert.equal(detail.seriesType, 'Manga');
     assert.equal(detail.seriesStatus, 'completed');
     assert.equal(detail.year, 2003);
     assert.equal(detail.description, 'Series 3, a manga.');
@@ -93,11 +93,11 @@ test('lookup and enrich: the contribution — roles from the relationships, genr
     assert.deepEqual([old.cached, 'fetchedAt' in old], [true, false]);
 });
 
-test('lookup: no format tag is "Manga"; an unknown publication status is "unknown"; relationships without names add no contributors', () => {
+test('lookup: no original language is no type; an unknown publication status is "unknown"; relationships without names add no contributors', () => {
     const bare = { id: 'bare', attributes: { title: { ja: 'タイトル' }, status: 'abandoned', tags: [] }, relationships: [{ id: 'x', type: 'author' }] };
     const detail = mapping.lookup({ manga: bare, statistics: null });
     assert.deepEqual(validateResult('lookup', detail), []);
-    assert.equal(detail.seriesType, 'Manga');
+    assert.equal(detail.seriesType, undefined);
     assert.equal(detail.seriesStatus, 'unknown');
     assert.equal(detail.authors, undefined);
     assert.equal(detail.coverUrl, undefined);
@@ -128,7 +128,7 @@ test('search: each candidate carries the record its row holds, without its ident
             displayTitle: 'Series 3', altTitles: ['シリーズ 3', 'Shiriizu 3'], authors: [{ name: 'Author 3', type: 'Author' }],
             artists: [{ name: 'Artist 3', type: 'Artist' }], description: 'Series 3, a manga.',
             coverUrl: `https://uploads.mangadex.org/covers/${mangaId(3)}/cover-3.jpg.256.jpg`, seriesStatus: 'completed',
-            genres: ['Action'], tags: ['School Life', 'Long Strip'], year: 2003, seriesType: 'Long Strip', display: undefined,
+            genres: ['Action'], tags: ['School Life', 'Long Strip'], year: 2003, seriesType: 'Manga', sameAs: [{ pluginName: 'mangaupdates', pluginEntryId: '3' }], display: undefined,
         },
     );
     const cover = `https://uploads.mangadex.org/covers/${mangaId(3)}/cover-3.jpg`;
@@ -149,7 +149,7 @@ test('search: each candidate carries the record its row holds, without its ident
         relations: [{ relation: 'sequel', pluginEntryId: mangaId(4), url: `https://mangadex.org/title/${mangaId(4)}` }],
         links: [
             { label: 'AniList', url: 'https://anilist.co/manga/1003' },
-            { label: 'MangaUpdates', url: 'https://www.mangaupdates.com/series.html?id=mu3' },
+            { label: 'MangaUpdates', url: 'https://www.mangaupdates.com/series.html?id=0000003' },
             { label: 'Amazon', url: 'https://www.amazon.co.jp/dp/B3' },
         ],
         translations: [{ language: 'en' }, { language: 'ja' }],
@@ -208,7 +208,7 @@ test('getReadingList: altTitles from the manga\'s attributes, the primary left o
     const out = mapping.getReadingList({ statuses, manga: [manga(1), bare, row(mangaId(5), 'Series 5')], ratings: {} });
     assert.deepEqual(validateResult('getReadingList', out, { manifest: tracker.manifest }), []);
     assert.deepEqual(out.map((/** @type {any} */ e) => e.altTitles), [['シリーズ 1', 'Shiriizu 1'], null, null, []]);
-    assert.equal(tracker.manifest.pluginContractVersion, '4.12.0', 'validated as a 4.12.0 package: altTitles required (from 4.3.0)');
+    assert.equal(tracker.manifest.pluginContractVersion, '4.14.0', 'validated as a 4.14.0 package: altTitles required (from 4.3.0)');
     const missing = mapping.getReadingList({ statuses: { [mangaId(1)]: 'reading' }, manga: [], ratings: {} }).map((/** @type {any} */ e) => { const { altTitles, ...rest } = e; return rest; });
     assert.ok(validateResult('getReadingList', missing, { manifest: tracker.manifest }).some((p) => /altTitles/.test(p)), 'an entry without altTitles fails validation from 4.3.0');
 });
@@ -314,4 +314,43 @@ test('listChapters: each chapter\'s number and pages where MangaDex states them,
     assert.deepEqual([out.chapters[0].chapterNumber, out.chapters[0].pageCount], [10.5, 20]);
     assert.ok(!('chapterNumber' in out.chapters[1]) && !('pageCount' in out.chapters[1]), 'a oneshot: neither, never 0 or null');
     assert.deepEqual([('chapterNumber' in out.chapters[2]), out.chapters[2].pageCount], [false, 0], 'a number that does not read as one is left out; a stated 0 is kept');
+});
+
+/** A search row with the fields 4.14.0 reads. @param {string} id @param {string} title @param {{ language?: string, mu?: string }} has */
+const typedRow = (id, title, { language, mu }) => ({ id, type: 'manga', attributes: { title: { en: title }, altTitles: [], originalLanguage: language, links: mu ? { mu } : null } });
+/** @param {any[]} rows @param {any} [options] @param {string} [query] */
+const searched = (rows, options, query = 'Same Title') => mapping.search({ query, rows, cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD }, query, options)
+    .map((/** @type {any} */ c) => c.pluginEntryId);
+
+test("the series' type is from its original language, never a format tag, and never Manga for want of one", () => {
+    for (const [language, type] of [['ja', 'Manga'], ['ko', 'Manhwa'], ['zh', 'Manhua'], ['zh-hk', 'Manhua'], ['en', 'OEL'], ['fr', undefined], [undefined, undefined]]) {
+        const raw = { ...manga(1), attributes: { ...manga(1).attributes, originalLanguage: language } };
+        assert.equal(mapping.lookup({ manga: raw, statistics: null }).seriesType, type, String(language));
+        assert.equal(mapping.search({ query: 'Series 1', rows: [raw], cached: false, fetchedAt: null, policy: POLICY, sanitize: FOLD })[0].detail.seriesType, type, String(language));
+    }
+});
+
+test("A56: the record's MangaUpdates entry is given as MangaUpdates' plugin writes it; an older form names none", () => {
+    const of = (/** @type {unknown} */ links) => mapping.lookup({ manga: { ...manga(1), attributes: { ...manga(1).attributes, links } }, statistics: null });
+    assert.deepEqual(of({ mu: '7z3yqqk' }).sameAs, [{ pluginName: 'mangaupdates', pluginEntryId: String(parseInt('7z3yqqk', 36)) }]);
+    assert.deepEqual(mapping.enrich({ value: manga(2), cached: false, fetchedAt: null }).contribution.sameAs, [{ pluginName: 'mangaupdates', pluginEntryId: '2' }]);
+    for (const none of [null, {}, { mu: '' }, { mu: '12345' }, { mu: '0000000' }, { mu: 'https://x' }]) assert.equal('sameAs' in of(none), false, JSON.stringify(none));
+});
+
+test("search (A57): a row that names the title's linked entry is kept, past the exact matches and the limit", () => {
+    const rows = [...Array.from({ length: 6 }, (_, i) => typedRow(`exact${i}`, 'Same Title', { language: 'ja' })), typedRow('linked', 'Another Name', { language: 'ko', mu: '00000zz' })];
+    const sameAs = [{ pluginName: 'mangaupdates', pluginEntryId: '1295' }];
+    assert.deepEqual(searched(rows), ['exact0', 'exact1', 'exact2', 'exact3', 'exact4'], 'left out of a search handed nothing');
+    assert.deepEqual(searched(rows, { sameAs }), ['linked', 'exact0', 'exact1', 'exact2', 'exact3', 'exact4']);
+    assert.deepEqual(searched(rows, { sameAs, types: ['Manga'] })[0], 'linked', 'whatever its type');
+    const edition = { ...rows[6], id: 'edition' };
+    const series = { ...typedRow('series', 'Same Title', { language: 'ja' }), attributes: { ...typedRow('series', 'Same Title', { language: 'ja' }).attributes, links: rows[6].attributes.links } };
+    assert.deepEqual(searched([edition, series], { sameAs }), ['series', 'edition'], 'of several that name it, the best name first');
+    assert.equal(searched(rows, { sameAs: [{ pluginName: 'mangabaka', pluginEntryId: '1295' }] }).includes('linked'), false, "another source's entry says nothing here");
+});
+
+test('search (A58): a type not wanted comes after, and its exact name hides nothing', () => {
+    const rows = [typedRow('oel', 'Same Title', { language: 'en' }), typedRow('close', 'Same Title Again', { language: 'ja' }), typedRow('untyped', 'The Same Title', { language: 'fr' })];
+    assert.deepEqual(searched(rows), ['oel'], 'an exact match alone, as always');
+    assert.deepEqual(searched(rows, { types: ['manga'] }), ['close', 'untyped', 'oel']);
 });

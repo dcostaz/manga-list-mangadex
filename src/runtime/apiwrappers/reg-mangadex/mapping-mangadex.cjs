@@ -21,11 +21,13 @@
  *    for lookup (MangaDexStatistics in client-mangadex.cjs).
  */
 
-const { markCached, notFoundEntry, CONTENT_RATINGS } = require('@manga-list/plugin-sdk');
+const { markCached, notFoundEntry, linkedEntryIds, isTypeWanted, CONTENT_RATINGS } = require('@manga-list/plugin-sdk');
 
 /** @typedef {import('@manga-list/plugin-sdk').PluginMatchCandidate} PluginMatchCandidate */
 /** @typedef {import('@manga-list/plugin-sdk').PluginEntryRecord} PluginEntryRecord */
 /** @typedef {import('@manga-list/plugin-sdk').PluginEntryDetail} PluginEntryDetail */
+/** @typedef {import('@manga-list/plugin-sdk').PluginEntryIdentity} PluginEntryIdentity */
+/** @typedef {import('@manga-list/plugin-sdk').PluginSearchOptions} PluginSearchOptions */
 /** @typedef {import('@manga-list/plugin-sdk').PluginEntryDisplay} PluginEntryDisplay */
 /** @typedef {import('@manga-list/plugin-sdk').PluginDisplayTitle} PluginDisplayTitle */
 /** @typedef {import('@manga-list/plugin-sdk').PluginDisplayTag} PluginDisplayTag */
@@ -224,6 +226,34 @@ function contributors(manga, type) {
         .map((name) => ({ name, type: role }));
 }
 
+/**
+ * The series' type, from the language it was first written in, the one thing MangaDex holds that says it (its format
+ * tags, *Long Strip* or *Oneshot*, are how it is drawn or published). Undefined for a language with no name for its
+ * comics here, never *Manga* for want of one.
+ * @param {any} manga @returns {string | undefined}
+ */
+function seriesType(manga) {
+    const language = text(attrs(manga).originalLanguage).toLowerCase();
+    if (language === 'zh' || language.startsWith('zh-')) return 'Manhua';
+    return Object.prototype.hasOwnProperty.call(TYPE_OF_LANGUAGE, language) ? TYPE_OF_LANGUAGE[language] : undefined;
+}
+
+/** @type {Readonly<Record<string, string>>} */
+const TYPE_OF_LANGUAGE = Object.freeze({ ja: 'Manga', ko: 'Manhwa', en: 'OEL' });
+
+/**
+ * A56: what the record says the series is at MangaUpdates (`links.mu`), as MangaUpdates' plugin writes it: the site's
+ * own number, which MangaDex holds in base 36 at seven characters. Undefined where the record names none; an older,
+ * shorter identifier is of a form MangaUpdates no longer uses, and names none either.
+ * @param {any} manga @returns {PluginEntryIdentity[] | undefined}
+ */
+function sameAs(manga) {
+    const links = attrs(manga).links;
+    const held = links && typeof links === 'object' ? text(links.mu) : '';
+    const id = /^[0-9a-z]{7}$/i.test(held) ? parseInt(held, 36) : 0;
+    return id > 0 ? [{ pluginName: 'mangaupdates', pluginEntryId: String(id) }] : undefined;
+}
+
 /** @param {any} manga @returns {import('@manga-list/plugin-sdk').PluginLinkContribution} */
 function contribution(manga) {
     const a = attrs(manga);
@@ -231,7 +261,6 @@ function contribution(manga) {
     const tags = Array.isArray(a.tags) ? a.tags : [];
     const genres = tags.filter((/** @type {any} */ t) => t && t.attributes && t.attributes.group === 'genre').map(tagName).filter(Boolean);
     const others = tags.filter((/** @type {any} */ t) => t && t.attributes && t.attributes.group !== 'genre').map(tagName).filter(Boolean);
-    const formats = tags.filter((/** @type {any} */ t) => t && t.attributes && t.attributes.group === 'format').map(tagName).filter(Boolean);
     /** @type {import('@manga-list/plugin-sdk').PluginLinkContribution} */
     const out = { pluginEntryId: id, syncedAt: new Date().toISOString(), seriesStatus: seriesStatus(a.status) };
     const title = primaryTitle(manga);
@@ -249,8 +278,11 @@ function contribution(manga) {
     const cover = coverUrl(manga);
     if (cover) out.coverUrl = cover;
     if (typeof a.year === 'number' && Number.isFinite(a.year)) out.year = a.year;
-    out.seriesType = formats[0] || 'Manga';
+    const type = seriesType(manga);
+    if (type) out.seriesType = type;
     out.sourceLinks = [{ siteId: 'mangadex', siteLabel: 'MangaDex', seriesUrl: canonicalUrl(id), isPrimary: true }];
+    const elsewhere = sameAs(manga);
+    if (elsewhere) out.sameAs = elsewhere;
     return out;
 }
 
@@ -474,7 +506,7 @@ function display(manga, statistics = null) {
 /**
  * A32: the record a search candidate carries, from the search answer's row alone, without its identity (the
  * candidate holds pluginEntryId, canonicalUrl, cached, fetchedAt) and without placeholders: no `seriesType` where
- * MangaDex has no format tag, no `seriesStatus` where it has no status.
+ * the original language says none, no `seriesStatus` where it has no status.
  * @param {MangaDexManga} manga @returns {PluginEntryRecord}
  */
 function record(manga) {
@@ -493,7 +525,8 @@ function record(manga) {
         genres: tags.filter((t) => t.group === 'genre').map((t) => t.name),
         tags: tags.filter((t) => t.group !== 'genre').map((t) => t.name),
         year: typeof a.year === 'number' && Number.isFinite(a.year) ? a.year : undefined,
-        seriesType: tags.filter((t) => t.group === 'format').map((t) => t.name)[0],
+        seriesType: seriesType(manga),
+        sameAs: sameAs(manga),
         display: display(manga),
     };
     return held(out);
@@ -528,6 +561,29 @@ function everyRow(found) {
         const match = similarity([found.query], candidateTitles(row), found.policy.containmentScore, found.sanitize);
         return { row, score: match.exact ? 1 : match.similarity };
     });
+}
+
+/**
+ * The rows of a search without `allHits`, ranked and filtered by the search.* settings, as always. Two things are kept
+ * from that filter: a row that names one of the title's linked MangaUpdates entries (A57) comes first, whatever its
+ * name; and a row of a type not wanted (A58) is ranked apart, after the others, so it takes no place of theirs and its
+ * exact name doesn't shut them out.
+ * @param {MangaDexSearchAnswer} found @param {PluginSearchOptions | undefined} options
+ * @returns {Array<{ row: MangaDexManga, score: number }>}
+ */
+function filteredRows(found, options) {
+    const linked = new Set(linkedEntryIds(options, 'mangaupdates'));
+    const named = (/** @type {MangaDexManga} */ row) => (sameAs(row) || []).some((entry) => linked.has(entry.pluginEntryId));
+    const rest = found.rows.filter((row) => !named(row));
+    const wanted = (/** @type {MangaDexManga} */ row) => isTypeWanted(seriesType(row), options);
+    const ranked = (/** @type {MangaDexManga[]} */ rows) => rankRows(rows, [found.query], found.policy, found.sanitize)
+        .map(({ row, similarity: score }) => ({ row, score }));
+    return [
+        ...found.rows.filter(named).map((row) => ({ row, score: similarity([found.query], candidateTitles(row), found.policy.containmentScore, found.sanitize).similarity }))
+            .sort((a, b) => b.score - a.score),
+        ...ranked(rest.filter(wanted)),
+        ...ranked(rest.filter((row) => !wanted(row))),
+    ];
 }
 
 /**
@@ -601,14 +657,14 @@ const volumeOrder = (volume) => {
 
 module.exports = {
     /**
-     * Without `allHits`, the rows ranked and filtered by the search.* settings, as always (*Link a source*); with it
-     * (A35, Tracker Search), every row MangaDex answered. Each candidate carries its record (A32).
-     * @param {MangaDexSearchAnswer} found @returns {MangaDexCandidate[]}
+     * Without `allHits`, the rows ranked and filtered by the search.* settings (*Link a source*), a linked entry's row
+     * and the types wanted apart (`filteredRows`); with it (A35, Tracker Search), every row MangaDex answered. Each
+     * candidate carries its record (A32).
+     * @param {MangaDexSearchAnswer} found @param {string} [_query] @param {PluginSearchOptions} [options]
+     * @returns {MangaDexCandidate[]}
      */
-    search(found) {
-        const chosen = found.allHits
-            ? everyRow(found)
-            : rankRows(found.rows, [found.query], found.policy, found.sanitize).map(({ row, similarity: score }) => ({ row, score }));
+    search(found, _query, options) {
+        const chosen = found.allHits ? everyRow(found) : filteredRows(found, options);
         return chosen.map(({ row, score }) => candidate(row, score, found));
     },
 

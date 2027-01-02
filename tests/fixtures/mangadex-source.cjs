@@ -59,7 +59,7 @@ function manga(n, includes = true) {
             altTitles: [{ ja: `シリーズ ${n}` }, { 'ja-ro': `Shiriizu ${n}` }, { en: `Series ${n}` }],
             // MangaDex writes descriptions in Markdown, one per language
             description: { en: `Series ${n}, a manga.`, 'pt-br': `**Série ${n}**, um mangá.\r\n\r\n---\r\n[Site](https://example.org/${n})` },
-            links: { al: String(1000 + n), mu: `mu${n}`, amz: `https://www.amazon.co.jp/dp/B${n}`, bl: `bl-${n}` },
+            links: { al: String(1000 + n), mu: mangaUpdatesSlug(n), amz: `https://www.amazon.co.jp/dp/B${n}`, bl: `bl-${n}` },
             originalLanguage: 'ja',
             publicationDemographic: n % 2 === 0 ? 'seinen' : null,
             contentRating: contentRatingOf(n),
@@ -100,6 +100,11 @@ function statistics(n) {
         rating: { average: voted ? 8.5 : null, bayesian: voted ? 8.25 : null, distribution },
         follows: 100 * n,
     };
+}
+
+/** The MangaUpdates entry a fixture manga names, seven characters in base 36, as MangaDex writes it. @param {number} n */
+function mangaUpdatesSlug(n) {
+    return n.toString(36).padStart(7, '0');
 }
 
 /** @param {number} n */

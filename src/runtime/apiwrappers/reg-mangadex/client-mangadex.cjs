@@ -339,11 +339,13 @@ function createClient({ settings, utils, addNormalizer }) {
          * One title search, from the scope's cache unless refreshing. With a cap (Tracker Search's `allHits`, A35/A36)
          * MangaDex is asked for that many rows and every content rating, and the answer is cached under its own key
          * (the cap in it), so a filtered search's rows are never reused as every hit, nor the reverse (Decision 28).
-         * @param {string} title @param {boolean} useCache @param {number | null} cap
+         * `wide` asks for that many rows of a filtered search: MangaDex's own ten can leave the series itself out (the
+         * tenth for *Naruto*, 2027-01-02), so a search that looks for a linked entry or for some types reads further.
+         * @param {string} title @param {boolean} useCache @param {number | null} cap @param {number | null} [wide]
          * @returns {Promise<{ rows: MangaDexManga[], cached: boolean, fetchedAt: string | null }>}
          */
-        async function searchRows(title, useCache, cap) {
-            const key = cap ? `search-all:${cap}:${sanitize(title)}` : `search:${sanitize(title)}`;
+        async function searchRows(title, useCache, cap, wide = null) {
+            const key = cap ? `search-all:${cap}:${sanitize(title)}` : `search${wide ? `-wide:${wide}` : ''}:${sanitize(title)}`;
             if (useCache) {
                 const hit = await cache.get(key);
                 if (isRecord(hit) && Array.isArray(hit.rows) && hit.rows.length) {
@@ -353,7 +355,7 @@ function createClient({ settings, utils, addNormalizer }) {
             /** @type {Record<string, unknown>} */
             const params = cap
                 ? { title, 'includes[]': MANGA_INCLUDES, limit: cap, 'contentRating[]': ALL_CONTENT_RATINGS }
-                : { title, 'includes[]': MANGA_INCLUDES };
+                : { title, 'includes[]': MANGA_INCLUDES, ...(wide ? { limit: wide } : {}) };
             const body = (await authed({ method: 'get', url: endpoint(settings, 'manga'), params, endpoint: 'manga', timeoutKind: 'search' })).data;
             const rows = collection(body, `the search for '${title}'`);
             const fetchedAt = new Date().toISOString();
@@ -426,7 +428,8 @@ function createClient({ settings, utils, addNormalizer }) {
             /**
              * The given query only (the host sends a search's titles one per call, A36). `allHits` (A35, Tracker
              * Search) asks MangaDex for every hit up to the result cap, every content rating; without it, the search
-             * as always, which the mapping filters by the search.* settings.
+             * as always, which the mapping filters by the search.* settings. Handed linked entries or the types wanted
+             * (A57, A58), it asks for as many rows as the cap, of the same content ratings as always.
              * @param {string} query @param {import('@manga-list/plugin-sdk').PluginSearchOptions} [options]
              * @returns {Promise<MangaDexSearchAnswer>}
              */
@@ -435,7 +438,8 @@ function createClient({ settings, utils, addNormalizer }) {
                 const allHits = !!options && options.allHits === true;
                 const cap = resultCapOf(settings);
                 if (!q) return { query: q, rows: [], cached: false, fetchedAt: null, policy, allHits, cap, sanitize };
-                const found = await searchRows(q, !(options && options.refresh === true), allHits ? cap : null);
+                const looksFurther = !!options && [options.sameAs, options.types].some((list) => Array.isArray(list) && list.length > 0);
+                const found = await searchRows(q, !(options && options.refresh === true), allHits ? cap : null, looksFurther ? cap : null);
                 return { query: q, ...found, policy, allHits, cap, sanitize };
             },
             /**
