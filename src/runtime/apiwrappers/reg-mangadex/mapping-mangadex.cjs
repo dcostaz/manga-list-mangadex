@@ -579,7 +579,8 @@ function filteredRows(found, options) {
     const ranked = (/** @type {MangaDexManga[]} */ rows) => rankRows(rows, [found.query], found.policy, found.sanitize)
         .map(({ row, similarity: score }) => ({ row, score }));
     return [
-        ...found.rows.filter(named).map((row) => ({ row, score: similarity([found.query], candidateTitles(row), found.policy.containmentScore, found.sanitize).similarity })),
+        ...found.rows.filter(named).map((row) => ({ row, score: similarity([found.query], candidateTitles(row), found.policy.containmentScore, found.sanitize).similarity }))
+            .sort((a, b) => b.score - a.score),
         ...ranked(rest.filter(wanted)),
         ...ranked(rest.filter((row) => !wanted(row))),
     ];

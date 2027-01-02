@@ -343,6 +343,9 @@ test("search (A57): a row that names the title's linked entry is kept, past the 
     assert.deepEqual(searched(rows), ['exact0', 'exact1', 'exact2', 'exact3', 'exact4'], 'left out of a search handed nothing');
     assert.deepEqual(searched(rows, { sameAs }), ['linked', 'exact0', 'exact1', 'exact2', 'exact3', 'exact4']);
     assert.deepEqual(searched(rows, { sameAs, types: ['Manga'] })[0], 'linked', 'whatever its type');
+    const edition = { ...rows[6], id: 'edition' };
+    const series = { ...typedRow('series', 'Same Title', { language: 'ja' }), attributes: { ...typedRow('series', 'Same Title', { language: 'ja' }).attributes, links: rows[6].attributes.links } };
+    assert.deepEqual(searched([edition, series], { sameAs }), ['series', 'edition'], 'of several that name it, the best name first');
     assert.equal(searched(rows, { sameAs: [{ pluginName: 'mangabaka', pluginEntryId: '1295' }] }).includes('linked'), false, "another source's entry says nothing here");
 });
 
