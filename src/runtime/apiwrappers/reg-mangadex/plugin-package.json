@@ -2,7 +2,7 @@
   "pluginName": "mangadex",
   "displayName": "MangaDex",
   "pluginType": "tracker",
-  "pluginContractVersion": "4.12.0",
+  "pluginContractVersion": "4.14.0",
   "hostApiVersion": "1.0.0",
   "iconPath": "images/mangadex-icon.svg",
   "capabilities": [
@@ -51,7 +51,7 @@
     }
   },
   "watchOptions": { "wholeHolding": false, "latestChapter": true },
-  "searchOptions": { "requiresCredential": true },
+  "searchOptions": { "requiresCredential": true, "namesEntriesOf": ["mangaupdates"] },
   "retrieveOptions": { "requiresCredential": false },
   "credentialOptions": {
     "fields": [

@@ -674,3 +674,17 @@ test('layering: the client (L4) never requires the mapping (L3b) — it exposes 
     assert.equal(/require\(\s*['"`]\.\/mapping-/.test(source), false, 'client-mangadex.cjs requires ./mapping-');
     assert.equal(source.includes("'./mapping-"), false, 'client-mangadex.cjs names ./mapping-');
 });
+
+test('search (A57, A58): handed a linked entry or the types wanted, it reads as far as the cap, of the same content ratings; each cached apart', async () => {
+    const { instance, axios } = await plugin();
+    const sameAs = [{ pluginName: 'mangaupdates', pluginEntryId: '10' }];
+    const found = await instance.search('Series 1', { sameAs }, system());
+    assert.deepEqual(found.map((/** @type {any} */ c) => c.pluginEntryId), [mangaId(10), ID1], 'the linked one, which the exact match alone would leave out');
+    await instance.search('Series 1', { types: ['Manga'] }, system());
+    const calls = titleSearches(axios.calls);
+    assert.equal(calls.length, 1, 'the same request for both');
+    assert.equal(calls[0].params.limit, 25);
+    assert.equal(calls[0].params['contentRating[]'], undefined);
+    await instance.search('Series 1', { sameAs: [], types: [] }, system());
+    assert.deepEqual(Object.keys(titleSearches(axios.calls)[1].params).sort(), ['includes[]', 'title'], 'nothing handed: as always');
+});
